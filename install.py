@@ -32,10 +32,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 IS_WINDOWS = platform.system() == "Windows"
 SUPPORTED_PYTHONS = ["3.11", "3.12", "3.10"]  # preference order
-ALL_EXTRAS = ["attack", "kokoro", "f5", "coqui", "use", "dev"]
+ALL_EXTRAS = ["attack", "kokoro", "f5", "coqui", "use", "analysis", "aesthetics", "dev"]
 DEFAULT_EXTRAS = ["attack", "kokoro"]
 # Extras that need the attack stack (torch etc.) as well.
-NEEDS_ATTACK = {"kokoro", "f5", "coqui", "use"}
+NEEDS_ATTACK = {"kokoro", "f5", "coqui", "use", "analysis", "aesthetics"}
 # Extras that pull torchaudio (must come from the same index as torch).
 NEEDS_TORCHAUDIO = {"f5", "coqui"}
 NLTK_DATA = ["averaged_perceptron_tagger_eng", "averaged_perceptron_tagger",
@@ -407,6 +407,11 @@ def main():
             checks["coqui"] = "import TTS"
         if "use" in extras:
             checks["use"] = "import tensorflow, tensorflow_hub"
+        if "analysis" in extras:
+            # xgboost / lightgbm load lazily in analysis.run (macOS libomp handling there)
+            checks["analysis"] = "import pandas, statsmodels, sklearn, textstat, analysis.run"
+        if "aesthetics" in extras:
+            checks["aesthetics"] = "import audiobox_aesthetics"
         if args.with_aasist2:
             checks["aasist2"] = "import fairseq"
         failed = []

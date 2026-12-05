@@ -1,0 +1,5 @@
+config,attack,cells,OC,paper_OC,ASR,paper_ASR,pooled_ASR,COS,paper_COS
+paper,BAE,1,100.0,100.0,40.0,0.6,40.0,93.9,90.6
+paper,BertAttack,1,100.0,100.0,30.0,3.2,30.0,91.5,90.1
+paper,PWWS,2,100.0,96.2,20.0,9.4,20.0,95.22,93.05000000000001
+paper,TextFooler,1,100.0,100.0,40.0,0.4,40.0,89.7,84.5

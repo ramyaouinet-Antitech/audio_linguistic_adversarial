@@ -1,0 +1,3 @@
+config,voice,cells,OC,paper_OC,ASR,paper_ASR,pooled_ASR,COS,paper_COS
+paper,British Female,1,100.0,92.4,40.0,18.7,40.0,95.22,93.2
+paper,British Male,4,100.0,100.0,27.5,1.0750000000000002,27.5,91.7,89.525

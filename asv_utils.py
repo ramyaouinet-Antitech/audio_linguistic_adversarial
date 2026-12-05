@@ -47,6 +47,23 @@ WINDOW_AGGREGATIONS = ("mean", "min")
 LEGACY_AUDIO_OPTIONS = {"sample_rate": None, "window_mode": "first", "window_agg": "mean"}
 DEFAULT_AUDIO_OPTIONS = {"sample_rate": DETECTOR_SAMPLE_RATE, "window_mode": "full", "window_agg": "mean"}
 
+# Batch-norm calibration (paper App. B.1): adapt the detector's BN statistics
+# to the TTS on sentences that are never attacked, until detection accuracy on
+# a held-out set of synthetic clips reaches `target_accuracy`.
+#   target_accuracy: 0 disables the loop (original fixed-size calibration)
+#   step:            sentences added per extra round
+#   max_sentences:   upper bound on calibration sentences
+#   val_size:        held-out sentences used to measure accuracy
+#   patience:        stop after this many rounds without improvement (BN
+#                    running stats are a moving average, so accuracy plateaus);
+#                    the best round's BN statistics are restored at the end
+#   bonafide_paths:  optional real-speech files; reported after calibration
+#                    (not used for stopping) to catch a detector that has
+#                    simply learned to call everything fake
+DEFAULT_CALIBRATION = {"target_accuracy": 0.9, "step": 40, "max_sentences": 400,
+                       "val_size": 50, "patience": 3, "bonafide_paths": None}
+_BN_BUFFERS = ("running_mean", "running_var", "num_batches_tracked")
+
 
 def pad(x, max_len=64600):
     x_len = x.shape[0]
@@ -87,12 +104,50 @@ def set_random_seed(random_seed):
         torch.backends.cudnn.benchmark = cudnn_benchmark
     return
 
+def detector_quality(spoof_p_real, bonafide_p_real, threshold=0.5):
+    """Precision / recall / F1 for both classes from P(real) scores."""
+    spoof_p_real, bonafide_p_real = np.asarray(spoof_p_real), np.asarray(bonafide_p_real)
+    tp_b = int((bonafide_p_real > threshold).sum())   # bona fide called bona fide
+    fn_b = len(bonafide_p_real) - tp_b
+    tp_s = int((spoof_p_real <= threshold).sum())     # spoof called spoof
+    fn_s = len(spoof_p_real) - tp_s
+
+    def prf(tp, fn, fp):
+        p = tp / (tp + fp) if tp + fp else 0.0
+        r = tp / (tp + fn) if tp + fn else 0.0
+        f = 2 * p * r / (p + r) if p + r else 0.0
+        return {"precision": round(p, 4), "recall": round(r, 4), "f1": round(f, 4)}
+
+    out = {"spoof": prf(tp_s, fn_s, fn_b), "bonafide": prf(tp_b, fn_b, fn_s),
+           "n_spoof": len(spoof_p_real), "n_bonafide": len(bonafide_p_real)}
+    if len(spoof_p_real) and len(bonafide_p_real):
+        out.update(separation_metrics(spoof_p_real, bonafide_p_real))
+    return out
+
+
+def separation_metrics(spoof_p_real, bonafide_p_real):
+    """Threshold-free: AUC = P(a real clip scores higher than a fake one);
+    EER = error rate where false acceptances equal false rejections."""
+    s, b = np.asarray(spoof_p_real, dtype=float), np.asarray(bonafide_p_real, dtype=float)
+    auc = float(((b[:, None] > s[None, :]).sum() + 0.5 * (b[:, None] == s[None, :]).sum()) / (len(b) * len(s)))
+    thresholds = np.unique(np.concatenate([s, b, [-np.inf, np.inf]]))
+    far = np.array([(s >= t).mean() for t in thresholds])   # fakes accepted as real
+    frr = np.array([(b < t).mean() for t in thresholds])    # real rejected as fake
+    i = int(np.argmin(np.abs(far - frr)))
+    return {"auc": round(auc, 4), "eer": round(float((far[i] + frr[i]) / 2), 4)}
+
+
 class DeepfakeDetector:
     # Max windows per forward pass (long clips produce several windows).
     max_windows_per_forward = 16
 
-    def __init__(self, tts: TTSGenerator, batch_size = 4, audio_options = None):
+    def __init__(self, tts: TTSGenerator, batch_size = 4, audio_options = None, calibration_options = None):
         # Prepare detector
+        self.calibration = dict(DEFAULT_CALIBRATION, **(calibration_options or {}))
+        self.calibration_pool = None
+        self.calibration_val = None
+        self.calibration_initial = 0
+        self.calibration_report = {"skipped": "no calibration data"}
         opts = dict(DEFAULT_AUDIO_OPTIONS, **(audio_options or {}))
         if opts["window_mode"] not in WINDOW_MODES:
             raise ValueError(f"window_mode must be one of {WINDOW_MODES}")
@@ -119,14 +174,117 @@ class DeepfakeDetector:
         self.load()
 
 
-    def calibrate_bn_stats(self):
-        # Stablize batch norm before eval
-        if self.calibration_data is None: return
-        print("Start Calibrate Batch Norm")
+    def set_calibration_data(self, calibration_data, initial):
+        """calibration_data: sentences never attacked (attack.py uses the
+        transcripts shorter than 10 words). initial: the detector's original
+        fixed calibration size, used as the first calibration round."""
+        self.calibration_initial = max(0, int(initial))
+        if not calibration_data:
+            self.calibration_pool = None
+            return
+        if not self.calibration["target_accuracy"]:
+            # Fixed-size mode reproduces the original code exactly (same list, duplicates included).
+            self.calibration_val = []
+            self.calibration_pool = list(calibration_data)
+            return
+        unique = list(dict.fromkeys(calibration_data))
+        n_val = int(self.calibration["val_size"])
+        if n_val < 1:
+            raise ValueError("calibration val_size must be >= 1 when target_accuracy > 0")
+        if len(unique) <= n_val:
+            raise ValueError(f"Need more than {n_val} unique calibration sentences (got {len(unique)}).")
+        # Held-out accuracy set comes from the end, calibration rounds from the start.
+        self.calibration_val = unique[-n_val:]
+        self.calibration_pool = unique[:-n_val]
 
+    def _bn_pass(self, texts):
         self.model.train()
-        self.__call__(self.calibration_data)
+        self.__call__(texts)
         self.model.eval()
+
+    def _bn_state(self):
+        return {k: v.detach().clone() for k, v in self.model.state_dict().items() if k.endswith(_BN_BUFFERS)}
+
+    def _fake_detection_accuracy(self):
+        """(share of held-out TTS clips detected as fake, their mean P(real))."""
+        self.model.eval()
+        probs, is_real = self.__call__(self.calibration_val)
+        return float(np.mean(~is_real)), float(np.mean(probs))
+
+    @staticmethod
+    def _better(acc, p_real, best_acc, best_p_real, tol=1e-3):
+        # Accuracy first; at equal accuracy a lower mean P(real) on synthetic
+        # clips still counts as progress (accuracy alone is too coarse).
+        return acc > best_acc or (acc == best_acc and p_real < best_p_real - tol)
+
+    def calibrate_bn_stats(self):
+        if self.calibration_pool is None:
+            self.calibration_report = {"skipped": "no calibration data"}
+            return
+        target = float(self.calibration["target_accuracy"] or 0)
+        pool = self.calibration_pool
+        max_n = min(int(self.calibration["max_sentences"]), len(pool))
+        step = max(1, int(self.calibration["step"]))
+        print("Start Calibrate Batch Norm", f"(target accuracy {target:.0%})" if target else "(fixed size)")
+
+        if not target:  # original behaviour: one fixed-size pass
+            n = min(self.calibration_initial, len(pool))
+            if n:
+                self._bn_pass(pool[:n])
+            self.calibration_report = {"mode": "fixed", "sentences": n}
+            return
+
+        patience = max(1, int(self.calibration.get("patience") or 1))
+        used = 0
+        acc, p_real = self._fake_detection_accuracy()
+        history = [{"sentences": 0, "val_accuracy": round(acc, 4), "val_mean_p_real": round(p_real, 4)}]
+        best_acc, best_p, best_used, best_state, stale = acc, p_real, 0, self._bn_state(), 0
+        while acc < target and used < max_n and stale < patience:
+            n = min(self.calibration_initial if used == 0 and self.calibration_initial else step, max_n - used)
+            self._bn_pass(pool[used:used + n])
+            used += n
+            acc, p_real = self._fake_detection_accuracy()
+            history.append({"sentences": used, "val_accuracy": round(acc, 4), "val_mean_p_real": round(p_real, 4)})
+            print(f"  calibration: {used} sentences -> held-out detection accuracy {acc:.1%} "
+                  f"(mean P(real) {p_real:.3f})")
+            if self._better(acc, p_real, best_acc, best_p):
+                best_acc, best_p, best_used, best_state, stale = acc, p_real, used, self._bn_state(), 0
+            else:
+                stale += 1
+
+        stop = "target" if acc >= target else "max_sentences" if used >= max_n else "plateau"
+        restored = best_used != used
+        if restored:  # later rounds didn't help: go back to the best one
+            self.model.load_state_dict(best_state, strict=False)
+            acc = best_acc
+        self.calibration_report = {
+            "mode": "until_target",
+            "target_accuracy": target,
+            "reached_target": acc >= target,
+            "stop_reason": stop,
+            "sentences": used,
+            "best_at_sentences": best_used,
+            "restored_best": restored,
+            "val_size": len(self.calibration_val),
+            "final_val_accuracy": round(acc, 4),
+            "history": history,
+        }
+        if acc < target:
+            print(f"  [warning] calibration stopped ({stop}) at {used} sentences; best held-out accuracy "
+                  f"{best_acc:.1%} at {best_used} sentences (< target {target:.0%}).")
+        bonafide = self.calibration.get("bonafide_paths")
+        if bonafide:
+            probs = self.score_audio_files(bonafide)
+            self.calibration_report["bonafide"] = {
+                "files": len(bonafide),
+                "accuracy": round(float(np.mean(probs > 0.5)), 4),
+                "mean_p_real": round(float(np.mean(probs)), 4),
+            }
+            print(f"  bona fide check: {self.calibration_report['bonafide']}")
+            # Clean (pre-attack) detector quality: held-out TTS clips (spoof)
+            # + real speech (bona fide). Paper features MF2 / MF3.
+            spoof_probs, _ = self.__call__(self.calibration_val)
+            self.calibration_report["detector_eval"] = detector_quality(spoof_probs, probs)
 
     def update_voice(self, voice):
         self.tts.update_voice(voice)
@@ -168,6 +326,52 @@ class DeepfakeDetector:
         agg = np.mean if self.window_agg == "mean" else np.min
         return np.array([agg(window_probs[owners == i]) for i in range(n_files)])
     
+    def _classifier_layer(self):
+        """The final 2-way linear layer; its input is the detector embedding
+        (AASIST2 out_layer 160-d, RawNet2 fc2_gru 1024-d, CLAD fc 160-d)."""
+        layers = [m for m in self.model.modules() if isinstance(m, torch.nn.Linear) and m.out_features == 2]
+        if not layers:
+            raise RuntimeError("Could not find the detector's final classification layer")
+        return layers[-1]
+
+    def embed_audio_files(self, paths):
+        """Detector embedding per file (mean over the file's windows)."""
+        captured = []
+        hook = self._classifier_layer().register_forward_hook(
+            lambda mod, inp, out: captured.append(inp[0].detach().float().cpu()))
+        self.model.eval()
+        out = []
+        try:
+            for i in range(0, len(paths), self.batch_size):
+                chunk = paths[i:i + self.batch_size]
+                windows, owners = self.prepare_detector_data(chunk)
+                captured.clear()
+                self.score_windows(windows)
+                emb = torch.cat(captured).numpy()
+                out.extend(emb[owners == j].mean(axis=0) for j in range(len(chunk)))
+        finally:
+            hook.remove()
+        return np.stack(out)
+
+    def audio_encoder_similarity(self, paths):
+        """Paper Eqs. 12-13: mean cosine similarity between each sample's
+        embedding and the normalised centroid of the group."""
+        e = self.embed_audio_files(paths)
+        e_hat = e / np.linalg.norm(e, axis=1, keepdims=True)
+        c = e.mean(axis=0)
+        c_hat = c / np.linalg.norm(c)
+        return float((e_hat @ c_hat).mean())
+
+    def score_audio_files(self, paths):
+        """P(real) for audio files directly (no TTS)."""
+        self.model.eval()
+        out = []
+        for i in range(0, len(paths), self.batch_size):
+            chunk = paths[i:i + self.batch_size]
+            windows, owners = self.prepare_detector_data(chunk)
+            out.append(self.aggregate(self.score_windows(windows), owners, len(chunk)))
+        return np.concatenate(out) if out else np.array([])
+
     def __call__(self, texts):
         if isinstance(texts, str):
             texts = [texts]
@@ -200,15 +404,14 @@ class AASIST2Detector(DeepfakeDetector):
                  tts: TTSGenerator, 
                  calibration_data = None, 
                  batch_size = 4,
-                 audio_options = None):
+                 audio_options = None,
+                 calibration_options = None):
         
-        super().__init__(tts=tts, batch_size = batch_size, audio_options = audio_options)
+        super().__init__(tts=tts, batch_size = batch_size, audio_options = audio_options,
+                         calibration_options = calibration_options)
         self.detector_name = "aasist2"
-        if isinstance(tts, F5TTSGenerator):
-            calibration_data = calibration_data[:300] if calibration_data else None
-        else:
-            calibration_data = calibration_data[:100] if calibration_data else None
-        self.calibration_data = calibration_data
+        # Original fixed calibration sizes (first round of the calibration loop).
+        self.set_calibration_data(calibration_data, 300 if isinstance(tts, F5TTSGenerator) else 100)
         self.load()
 
     def load(self):
@@ -242,18 +445,18 @@ class RawNet2Detector(DeepfakeDetector):
                  tts: TTSGenerator, 
                  calibration_data = None, 
                  batch_size = 4,
-                 audio_options = None):
+                 audio_options = None,
+                 calibration_options = None):
         
-        super().__init__(tts=tts, batch_size = batch_size, audio_options = audio_options)
+        super().__init__(tts=tts, batch_size = batch_size, audio_options = audio_options,
+                         calibration_options = calibration_options)
         self.detector_name = "rawnet2"
-        self.calibration_data = calibration_data
-        if self.calibration_data:
-            if isinstance(tts, CoquiTTS):
-                self.calibration_data = None
-            elif isinstance(tts, OpenAITTS):
-                self.calibration_data = None
-            else:
-                self.calibration_data = self.calibration_data[:40]
+        # Original fixed calibration sizes (first round of the calibration loop);
+        # originally none for Coqui / OpenAI.
+        initial = 0 if isinstance(tts, (CoquiTTS, OpenAITTS)) else 40
+        if initial == 0 and not self.calibration["target_accuracy"]:
+            calibration_data = None
+        self.set_calibration_data(calibration_data, initial)
         self.load()
         
 
@@ -276,17 +479,14 @@ class CLADDetector(DeepfakeDetector):
                  tts: TTSGenerator, 
                  calibration_data = None, 
                  batch_size = 4,
-                 audio_options = None):
-        super().__init__(tts=tts, batch_size = batch_size, audio_options = audio_options)
+                 audio_options = None,
+                 calibration_options = None):
+        super().__init__(tts=tts, batch_size = batch_size, audio_options = audio_options,
+                         calibration_options = calibration_options)
         self.detector_name = "clad"
-        self.calibration_data = calibration_data
-        if self.calibration_data:
-            if isinstance(tts, CoquiTTS):
-                self.calibration_data = self.calibration_data[:80]
-            elif isinstance(tts, F5TTSGenerator):
-                self.calibration_data = self.calibration_data[:100]
-            else:
-                self.calibration_data = self.calibration_data[:40]
+        # Original fixed calibration sizes (first round of the calibration loop).
+        initial = 80 if isinstance(tts, CoquiTTS) else 100 if isinstance(tts, F5TTSGenerator) else 40
+        self.set_calibration_data(calibration_data, initial)
 
         self.load()
         

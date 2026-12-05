@@ -1,0 +1,6 @@
+config,detector,voice,attack,n,successes,attacked,OC,AUA,ASR,COS,paper_OC,paper_AUA,paper_ASR,paper_COS,dASR
+paper,RAWNET2,British Male,BAE,10,4,10,100.0,60.0,40.0,93.9,100.0,99.4,0.6,90.6,39.4
+paper,RAWNET2,British Male,BertAttack,10,3,10,100.0,70.0,30.0,91.5,100.0,96.8,3.2,90.1,26.8
+paper,RAWNET2,British Female,PWWS,10,4,10,100.0,60.0,40.0,95.22,92.4,75.0,18.7,93.2,21.3
+paper,RAWNET2,British Male,PWWS,10,0,10,100.0,100.0,0.0,,100.0,99.9,0.1,92.9,-0.1
+paper,RAWNET2,British Male,TextFooler,10,4,10,100.0,60.0,40.0,89.7,100.0,99.6,0.4,84.5,39.6

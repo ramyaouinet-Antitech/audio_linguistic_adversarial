@@ -9,7 +9,8 @@ import argparse
 import numpy as np
 from evaluate import load
 from utils import load_dataset, get_attack_log_summary
-from asv_utils import ASV_MODELS_REGISTER, STTPipeline, LEGACY_AUDIO_OPTIONS, DEFAULT_AUDIO_OPTIONS
+from asv_utils import (ASV_MODELS_REGISTER, STTPipeline, LEGACY_AUDIO_OPTIONS, DEFAULT_AUDIO_OPTIONS,
+                       DEFAULT_CALIBRATION)
 from api_detector import APIDetector, load_api_config
 from tts_utils import TTS_MODELS_REGISTER, TTSGenerator, CoquiTTS
 
@@ -176,7 +177,7 @@ class DeepfakeDetectorPipelineWrapper(ModelWrapper):
         return np.array(outputs)
 
 def save_experiment_results(model_wrapper, attacker, attacker_name, detector, file_name,
-                            similarity_info=None, sim_constraint=None):
+                            similarity_info=None, sim_constraint=None, analysis_info=None):
     results = attacker.attack_log_manager.results
     log_summary = get_attack_log_summary(attacker)
 
@@ -222,6 +223,12 @@ def save_experiment_results(model_wrapper, attacker, attacker_name, detector, fi
             average_cosine_similarity(sim_constraint, results) if sim_constraint is not None else None)
     if hasattr(detector, "audio_pipeline_info"):
         data["audio_pipeline"] = detector.audio_pipeline_info()
+    if getattr(detector, "calibration_report", None) is not None:
+        data["calibration"] = detector.calibration_report
+    data["tts"] = type(detector.tts).__name__
+    data["tts_cache_dir"] = str(detector.tts.output_dir)
+    if analysis_info:
+        data.update(analysis_info)
     if hasattr(detector, "get_stats"):
         data["detector_stats"] = detector.get_stats()
         data["detector_url"] = detector.config["url"]
@@ -256,6 +263,8 @@ if __name__ == "__main__":
                         help='Comma-separated attacks to run: ' + ','.join(ALL_ATTACKS) + ' (default: all; text_fooler only for commercial/API detectors)')
     parser.add_argument('--num-examples', type=int, default=-1, help='Number of texts to attack (-1 = all)')
     parser.add_argument('--query-budget', type=int, default=None, help='Max detector queries per example')
+    parser.add_argument('--output-dir', type=str, default=None,
+                        help='Where to write results (default: experiment_results/ or commercial_results/)')
     parser.add_argument('--data', type=str, default=None, help='Text file with one transcript per line to attack (overrides default data)')
     parser.add_argument('--voices', type=str, default=None, help='Comma-separated TTS voice profiles (default: depends on TTS/detector)')
     # Audio fed to local detectors (AASIST2 / RawNet2 / CLAD)
@@ -268,6 +277,22 @@ if __name__ == "__main__":
                              '(Universal Sentence Encoder with each recipe\'s own threshold, as in the paper)')
     parser.add_argument('--sim-threshold', type=float, default=None,
                         help='Override the similarity threshold (default: recipe value for use, 0.84 for sbert)')
+    # Batch-norm calibration of local detectors (per voice)
+    parser.add_argument('--calib-target', type=float, default=DEFAULT_CALIBRATION["target_accuracy"],
+                        help='Calibrate until held-out detection accuracy reaches this (default 0.9, as in the paper). '
+                             '0 = original fixed-size calibration')
+    parser.add_argument('--calib-step', type=int, default=DEFAULT_CALIBRATION["step"],
+                        help='Sentences added per extra calibration round (default 40)')
+    parser.add_argument('--calib-max', type=int, default=DEFAULT_CALIBRATION["max_sentences"],
+                        help='Maximum calibration sentences (default 400)')
+    parser.add_argument('--calib-patience', type=int, default=DEFAULT_CALIBRATION["patience"],
+                        help='Stop after this many rounds without improvement (default 3); the best round is kept')
+    parser.add_argument('--calib-val', type=int, default=DEFAULT_CALIBRATION["val_size"],
+                        help='Held-out sentences used to measure detection accuracy (default 50)')
+    parser.add_argument('--calib-bonafide', type=str, default='auto',
+                        help='Real speech scored after calibration (detector F1 / AUC / EER; catches a detector '
+                             'that calls everything fake): a set fetched with real_speech.py (vctk, librispeech, '
+                             'voicewukong), a folder, "auto" (vctk if fetched, default) or "none"')
     parser.add_argument('--legacy-audio', action='store_true',
                         help='Reproduce the original paper pipeline: no resampling to 16 kHz, first window only')
     args = parser.parse_args()
@@ -296,7 +321,27 @@ if __name__ == "__main__":
             audio_options = dict(LEGACY_AUDIO_OPTIONS)
         else:
             audio_options = dict(DEFAULT_AUDIO_OPTIONS, window_mode = args.window_mode, window_agg = args.window_agg)
-        detector = detector_cls(tts = tts, calibration_data = calibration_data, audio_options = audio_options)
+        import real_speech
+        bonafide, spec = None, args.calib_bonafide
+        if spec == 'auto':
+            spec = 'vctk' if 'vctk' in real_speech.available() else 'none'
+            if spec == 'none':
+                print("[info] No real-speech set fetched; detector F1 on real speech won't be measured. "
+                      "Run: python real_speech.py vctk")
+        if spec and spec != 'none':
+            try:
+                bonafide = real_speech.resolve(spec)
+            except FileNotFoundError as e:
+                parser.error(str(e))
+            if not bonafide:
+                parser.error(f"No audio files in real-speech set {spec}")
+            print(f"Real-speech check: {spec} ({len(bonafide)} clips)")
+        calibration_options = {"target_accuracy": args.calib_target, "step": args.calib_step,
+                               "max_sentences": args.calib_max, "val_size": args.calib_val,
+                               "patience": args.calib_patience,
+                               "bonafide_paths": bonafide}
+        detector = detector_cls(tts = tts, calibration_data = calibration_data, audio_options = audio_options,
+                                calibration_options = calibration_options)
         print("Detector audio pipeline:", detector.audio_pipeline_info())
 
     is_commercial_result = False
@@ -323,6 +368,8 @@ if __name__ == "__main__":
         output_dir = f'experiment_results/'
     else:
         output_dir = f'commercial_results/'
+    if args.output_dir:
+        output_dir = args.output_dir
     os.makedirs(output_dir, exist_ok=True)
     
     model_wrapper = DeepfakeDetectorPipelineWrapper(detector = detector, 
@@ -335,9 +382,15 @@ if __name__ == "__main__":
     if args.voices:
         voice_profiles = [v.strip() for v in args.voices.split(",") if v.strip()]
 
+    # The detector was calibrated for the TTS's current voice when it was built;
+    # only reload + recalibrate when switching to a different voice.
+    calibrated_voice = detector.tts.voice
+    aes_by_voice = {}
     for voice_profile in voice_profiles:
-        detector.update_voice(voice_profile)
-        detector.reload()
+        if voice_profile != calibrated_voice:
+            detector.update_voice(voice_profile)
+            detector.reload()
+            calibrated_voice = voice_profile
 
         for attacker_name, AttackerMethod in attacker_map.items():
             suffix = "_legacy" if args.legacy_audio and not detector.is_commercial else ""
@@ -365,6 +418,14 @@ if __name__ == "__main__":
 
             results = attacker.attack_dataset()
 
+            # Per-experiment feature for the Sec. 6 analysis (MF1): how tightly this
+            # voice's original clips cluster in the detector's embedding space.
+            if voice_profile not in aes_by_voice and hasattr(detector, "audio_encoder_similarity"):
+                n = attacker.attack_args.num_examples
+                originals = [t for t, _ in (eval_data if n == -1 else eval_data[:n])]
+                aes_by_voice[voice_profile] = detector.audio_encoder_similarity(detector.tts(originals))
+            analysis_info = {"audio_encoder_similarity": aes_by_voice.get(voice_profile)}
+
             save_experiment_results(model_wrapper, attacker, attacker_name = attacker_name, detector = detector,
                                     file_name = file_name, similarity_info = similarity_info,
-                                    sim_constraint = sim_constraint)
+                                    sim_constraint = sim_constraint, analysis_info = analysis_info)

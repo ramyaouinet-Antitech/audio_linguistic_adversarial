@@ -1,0 +1,130 @@
+{
+    "log_summary": [
+        [
+            "Number of successful attacks:",
+            9
+        ],
+        [
+            "Number of failed attacks:",
+            1
+        ],
+        [
+            "Number of skipped attacks:",
+            0
+        ],
+        [
+            "Original accuracy:",
+            "100.0%"
+        ],
+        [
+            "Accuracy under attack:",
+            "10.0%"
+        ],
+        [
+            "Attack success rate:",
+            "90.0%"
+        ],
+        [
+            "Average perturbed word %:",
+            "26.12%"
+        ],
+        [
+            "Average num. words per input:",
+            12.7
+        ],
+        [
+            "Avg num queries:",
+            77.7
+        ]
+    ],
+    "attacker": "text_fooler",
+    "detector": "rawnet2",
+    "tts_voice": "bf_lily",
+    "TTS_query": 777,
+    "time_cost": "0h:4m:46.96s",
+    "original_wer": null,
+    "perturbed_wer": null,
+    "results": [
+        {
+            "original_text": "I felt we played some excellent football in the first half.",
+            "original_score": 7.814168930053711e-05,
+            "perturbed_text": "I knew we made some amazing soccer in the first half.",
+            "perturbed_score": 0.93296217918396
+        },
+        {
+            "original_text": "It is the only practical access for vehicles and men.",
+            "original_score": 0.00013577938079833984,
+            "perturbed_text": "It is the only real access for automobile and men.",
+            "perturbed_score": 0.881607174873352
+        },
+        {
+            "original_text": "The Greeks used to imagine that it was a sign from the gods to foretell war or heavy rain.",
+            "original_score": 0.0007882118225097656,
+            "perturbed_text": "The Greeks used to imagine that it was a sign from the heavenly to foretell combating or heavy rain.",
+            "perturbed_score": 0.838289737701416
+        },
+        {
+            "original_text": "These take the shape of a long round arch, and its path high above, and its two ends apparently beyond the horizon.",
+            "original_score": 0.0040749311447143555,
+            "perturbed_text": "These chosen the shape of a long round arch, and its path high above, and its two overcomes apparently beyond the horizon.",
+            "perturbed_score": 0.7165536284446716
+        },
+        {
+            "original_text": "It would still have been a good film, but very different.",
+            "original_score": 0.0001042485237121582,
+            "perturbed_text": "His would anew received been a good filmmakers, but very multiple.",
+            "perturbed_score": 0.9919583797454834
+        },
+        {
+            "original_text": "And she is a successful actor with three decades of experience.",
+            "original_score": 0.0007408857345581055,
+            "perturbed_text": "And she is a thriving entertainer with three decades of joys.",
+            "perturbed_score": 0.9972712397575378
+        },
+        {
+            "original_text": "He also insisted that no concession had been made to the French.",
+            "original_score": 0.000110626220703125,
+            "perturbed_text": "He also insisting that no concessions grabbed been established to the French.",
+            "perturbed_score": 0.005139052867889404
+        },
+        {
+            "original_text": "Work is under way to create a studio in Inverness.",
+            "original_score": 0.0005698204040527344,
+            "perturbed_text": "Work is under way to generate a studio in Inverness.",
+            "perturbed_score": 0.6879054307937622
+        },
+        {
+            "original_text": "I have tonight resigned as a member of the European Commission.",
+            "original_score": 0.00027626752853393555,
+            "perturbed_text": "I have evening leaving as a lawmakers of the European Committees.",
+            "perturbed_score": 0.9064210057258606
+        },
+        {
+            "original_text": "The whole process is a vicious circle at the moment.",
+            "original_score": 0.00013464689254760742,
+            "perturbed_text": "Both whole process is a harsh spiral at the timing.",
+            "perturbed_score": 0.5737143754959106
+        }
+    ],
+    "similarity": {
+        "encoder": "sentence-transformers/all-MiniLM-L6-v2",
+        "threshold": 0.84,
+        "metric": "angular",
+        "window_size": 15,
+        "threshold_source": "repo default",
+        "avg_cos_successful": 79.28
+    },
+    "audio_pipeline": {
+        "detector_sample_rate": "native (not resampled)",
+        "window_samples": 64600,
+        "window_mode": "first",
+        "window_agg": "mean"
+    },
+    "calibration": {
+        "mode": "fixed",
+        "sentences": 40
+    },
+    "tts": "KokoroTTS",
+    "tts_cache_dir": "/Users/ramyaouinet/.cache/audio_linguistic_adversarial/tts_outputs/KokoroTTS-v2/bf_lily",
+    "audio_encoder_similarity": 0.9999935030937195
+}

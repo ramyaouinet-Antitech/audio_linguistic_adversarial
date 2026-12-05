@@ -1,0 +1,2 @@
+config,detector,cells,OC,paper_OC,ASR,paper_ASR,pooled_ASR,COS,paper_COS
+paper,RAWNET2,5,100.0,98.47999999999999,30.0,4.6,30.0,92.58,90.26000000000002

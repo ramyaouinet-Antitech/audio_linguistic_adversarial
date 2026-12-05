@@ -83,6 +83,20 @@ The local detectors (AASIST2, RawNet2, CLAD) were trained on 16 kHz audio cut to
 
 The settings used are recorded under `audio_pipeline` in each results file.
 
+#### Batch-norm calibration
+
+Before attacking, each local detector's batch-norm statistics are adapted to the TTS voice, as in the paper (App. B.1). Calibration uses transcripts shorter than 10 words, which are never attacked. It keeps going until detection accuracy on a held-out set of those sentences reaches 90%. The first round uses each detector's original calibration size; later rounds add more sentences.
+
+| Flag | Effect |
+|---|---|
+| `--calib-target 0.9` | Target held-out detection accuracy. `0` restores the original fixed-size calibration |
+| `--calib-step 40`, `--calib-max 400` | Sentences added per extra round, and the overall cap |
+| `--calib-val 50` | Size of the held-out set used to measure accuracy |
+| `--calib-patience 3` | Stop after this many rounds without improvement. Batch-norm statistics are a moving average, so accuracy levels off. The best round's statistics are kept |
+| `--calib-bonafide DIR` | Report P(real) on real recordings in `DIR` after calibration. Calibration only sees synthetic audio, so this catches a detector that has learned to call everything fake |
+
+The calibration history is saved under `calibration` in each results file.
+
 #### Sentence-similarity check
 
 Every attack only accepts word swaps that keep the sentence's meaning close to the original:
@@ -94,6 +108,48 @@ Every attack only accepts word swaps that keep the sentence's meaning close to t
 | `--sim-threshold X` | Override the threshold in either mode |
 
 Each results file records the constraint used under `similarity`, including `avg_cos_successful`. That is the paper's COS metric: the mean cosine similarity (0–100) between original and adversarial sentences of successful attacks.
+
+### Real-speech evaluation
+
+Calibration only uses synthetic speech, so a detector can end up calling everything fake. To check detectors on human recordings, fetch a real-speech set:
+
+```bash
+python real_speech.py vctk          # VCTK 0.92 (CC BY 4.0): 40 speakers x 5 utterances, ~0.8 GB download
+python real_speech.py librispeech   # LibriSpeech test-clean (CC BY 4.0): 20 x 10, 346 MB download
+python real_speech.py voicewukong --path DIR   # the paper's dataset (access-restricted on Zenodo; manual download)
+python real_speech.py list
+```
+
+- **VCTK:** this is where ASVspoof's real speech comes from, so it matches the detectors' training data. It's read from a Parquet mirror on Hugging Face so that only the selected recordings are downloaded; the official Edinburgh zip is a single 11.7 GB file. LibriSpeech is out-of-domain real speech. Sets are stored as 16 kHz WAV, with a manifest and an attribution file, under `~/.cache/audio_linguistic_adversarial/bonafide/`.
+- **During attacks:** `attack.py` scores the set after calibration and records the detector's real-speech accuracy, F1, AUC and EER in every results file. `--calib-bonafide` defaults to `auto`, which uses VCTK if it has been fetched; it also takes a set name, a folder, or `none`. The analysis uses these scores as the Spoof F1 and Bona-fide F1 features.
+- **Clean evaluation (no attack):** `python scripts/evaluate_detectors.py --detectors RAWNET2,CLAD,AASIST2 --real vctk,librispeech` reports, per detector, the share of TTS clips caught and real clips accepted, plus AUC and EER.
+
+### Feature analysis (paper Section 6)
+
+Install with `python install.py --extras attack,kokoro,analysis,aesthetics`. Then point the analysis at a folder of attack results:
+
+```bash
+python -m analysis.run experiment_results/ --out analysis_out/
+```
+
+It writes `features.csv` (one row per attacked transcript), `vif.csv`, `regression.csv` (Table 5), `approximators.csv` (Table 7) and `report.md`.
+
+| Group | Features (all deltas are perturbed − original) |
+|---|---|
+| Linguistic | perturbed %, Δ Dale-Chall readability, Δ LM perplexity, Δ dependency-tree depth, semantic similarity (reported; left out of the regression, as in the paper) |
+| Acoustic | DTW distance between log-mel spectrograms, Δ duration, Δ phoneme perplexity (CharsiuG2P), Δ Audiobox Aesthetics (CE / CU / PC / PQ) |
+| Per experiment | Audio Encoder Similarity, the detector's clean Spoof F1 and Bona-fide F1. `attack.py` records these; the F1 scores need `--calib-bonafide DIR` |
+
+- **Observations and target:** each attacked transcript is one observation. The target is whether the detector classifies the adversarial audio as bona fide. Features are z-scored, and features that are constant or redundant (VIF > 1000) are dropped and listed in the report.
+- **Approximators:** LogReg, XGBoost, Random Forest, SVM (poly kernel), LightGBM and AdaBoost, scored with stratified 5-fold cross-validation.
+- **Choices the paper leaves open** are options, and each one is recorded in the report:
+  - `--ppl-model`: default `gpt2`. The paper used Llama 3, which is gated on Hugging Face; for example, pass `meta-llama/Llama-3.2-1B` after accepting its licence.
+  - `--g2p-model`
+  - `--similarity sbert|use`
+  - spaCy `en_core_web_sm` for tree depth
+  - mel settings 16 kHz / 25 ms / 10 ms / 80 bands
+- **Audio:** clips are taken from the TTS cache, and missing ones are re-synthesized (`--no-synthesize` turns that off). Run `--help` for `--skip` and the other options.
+- **macOS:** if Homebrew's `libomp` isn't installed, the command uses PyTorch's bundled copy for XGBoost and LightGBM.
 
 Run the tests with `python -m pytest`. Set `LING_ADV_SMOKE=1` to include the end-to-end Kokoro → RawNet2 test.
 
