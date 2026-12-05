@@ -1,3 +1,4 @@
+import re
 import random
 from typing import Union
 
@@ -6,7 +7,6 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from torch import Tensor
-from fairseq import checkpoint_utils
 
 
 ___author__ = "Hemlata Tak"
@@ -17,21 +17,126 @@ __email__ = "tak@eurecom.fr"
 ############################
 
 
+# XLS-R 300M (wav2vec 2.0) architecture, matching fairseq's xlsr2_300m.pt.
+# Dropout / layerdrop values only matter in train mode (batch-norm
+# calibration) and mirror the fairseq checkpoint config; masking is disabled
+# because the original code calls fairseq with mask=False.
+XLSR_300M_CONFIG = dict(
+    hidden_size=1024,
+    num_hidden_layers=24,
+    num_attention_heads=16,
+    intermediate_size=4096,
+    hidden_act="gelu",
+    conv_dim=[512] * 7,
+    conv_kernel=[10, 3, 3, 3, 3, 2, 2],
+    conv_stride=[5, 2, 2, 2, 2, 2, 2],
+    conv_bias=True,
+    feat_extract_norm="layer",
+    feat_extract_activation="gelu",
+    do_stable_layer_norm=True,  # fairseq layer_norm_first=True
+    num_conv_pos_embeddings=128,
+    num_conv_pos_embedding_groups=16,
+    layer_norm_eps=1e-5,
+    hidden_dropout=0.0,  # fairseq dropout (xlsr2_300m.pt: 0.0)
+    attention_dropout=0.0,
+    activation_dropout=0.0,
+    feat_proj_dropout=0.0,  # fairseq dropout_input
+    layerdrop=0.0,
+    mask_time_prob=0.0,
+    mask_feature_prob=0.0,
+    apply_spec_augment=False,
+)
+
+SSL_BACKENDS = ("transformers", "fairseq")
+_FAIRSEQ_PREFIX = "ssl_model.model."
+# fairseq pre-training heads that the feature extractor never uses.
+_FAIRSEQ_UNUSED = ("quantizer.", "project_q.", "final_proj.", "target_glu.", "mask_emb", "label_embs_concat")
+
+
+def _fairseq_to_hf_key(k):
+    """Map a fairseq wav2vec2 parameter name to transformers' Wav2Vec2Model."""
+    m = re.match(r"feature_extractor\.conv_layers\.(\d+)\.0\.(weight|bias)$", k)
+    if m:
+        return f"feature_extractor.conv_layers.{m.group(1)}.conv.{m.group(2)}"
+    m = re.match(r"feature_extractor\.conv_layers\.(\d+)\.2\.1\.(weight|bias)$", k)
+    if m:
+        return f"feature_extractor.conv_layers.{m.group(1)}.layer_norm.{m.group(2)}"
+    m = re.match(r"layer_norm\.(weight|bias)$", k)
+    if m:
+        return f"feature_projection.layer_norm.{m.group(1)}"
+    m = re.match(r"post_extract_proj\.(weight|bias)$", k)
+    if m:
+        return f"feature_projection.projection.{m.group(1)}"
+    m = re.match(r"encoder\.pos_conv\.0\.(weight_g|weight_v|bias)$", k)
+    if m:
+        return f"encoder.pos_conv_embed.conv.{m.group(1)}"
+    m = re.match(r"encoder\.layer_norm\.(weight|bias)$", k)
+    if m:
+        return f"encoder.layer_norm.{m.group(1)}"
+    m = re.match(r"encoder\.layers\.(\d+)\.(.+)$", k)
+    if m:
+        i, rest = m.groups()
+        rest = (rest.replace("self_attn_layer_norm.", "layer_norm.")
+                    .replace("self_attn.", "attention.")
+                    .replace("fc1.", "feed_forward.intermediate_dense.")
+                    .replace("fc2.", "feed_forward.output_dense."))
+        return f"encoder.layers.{i}.{rest}"
+    return None
+
+
+def convert_fairseq_state_dict(state_dict, model):
+    """Convert an AASIST2 checkpoint saved with the fairseq SSL front end so it
+    loads into the transformers front end. Non-SSL (AASIST back-end) keys are
+    unchanged; fairseq pre-training heads are dropped. Raises on any key it
+    cannot place, so a silent partial load is impossible."""
+    target = model.state_dict()
+    # Weight-norm parameter names differ between torch versions.
+    g_key = next((k for k in target if k.endswith("pos_conv_embed.conv.parametrizations.weight.original0")), None)
+    v_key = next((k for k in target if k.endswith("pos_conv_embed.conv.parametrizations.weight.original1")), None)
+
+    out, unknown = {}, []
+    for k, v in state_dict.items():
+        if not k.startswith(_FAIRSEQ_PREFIX):
+            out[k] = v
+            continue
+        sub = k[len(_FAIRSEQ_PREFIX):]
+        if sub.startswith(_FAIRSEQ_UNUSED):
+            continue
+        hf = _fairseq_to_hf_key(sub)
+        if hf is None:
+            unknown.append(k)
+            continue
+        new_key = _FAIRSEQ_PREFIX + hf
+        if new_key.endswith("weight_g") and g_key:
+            new_key = g_key
+        elif new_key.endswith("weight_v") and v_key:
+            new_key = v_key
+        out[new_key] = v
+    if unknown:
+        raise KeyError(f"Unmapped fairseq keys in AASIST2 checkpoint: {unknown[:10]}")
+    return out
+
+
 class SSLModel(nn.Module):
-    def __init__(self, device, wav2net2_path):
+    def __init__(self, device, wav2net2_path=None, backend="transformers"):
         super(SSLModel, self).__init__()
-        """
-        Change the pre-trained XLSR model path.
-        """
-        # xlsr2_300m.pt download link: https://dl.fbaipublicfiles.com/fairseq/wav2vec/xlsr2_300m.pt
-        print(wav2net2_path, type(wav2net2_path))
-        model, cfg, task = checkpoint_utils.load_model_ensemble_and_task(
-            [wav2net2_path]
-        )
-        # model, cfg, task=fairseq.fairseq.checkpoint_utils.load_model_ensemble_and_task([cp_path])
-        self.model = model[0]
+        if backend not in SSL_BACKENDS:
+            raise ValueError(f"backend must be one of {SSL_BACKENDS}")
+        self.backend = backend
         self.device = device
         self.out_dim = 1024
+        if backend == "fairseq":
+            # Original implementation (Linux + Python 3.10 only). Needs the
+            # pretrained xlsr2_300m.pt to build the architecture:
+            # https://dl.fbaipublicfiles.com/fairseq/wav2vec/xlsr2_300m.pt
+            from fairseq import checkpoint_utils
+            model, cfg, task = checkpoint_utils.load_model_ensemble_and_task([str(wav2net2_path)])
+            self.model = model[0]
+        else:
+            # Same network in transformers (all platforms). Weights come from
+            # the fine-tuned AASIST2 checkpoint, so no xlsr2_300m.pt is needed.
+            from transformers import Wav2Vec2Config, Wav2Vec2Model
+            self.model = Wav2Vec2Model(Wav2Vec2Config(**XLSR_300M_CONFIG))
         return
 
     def embedding(self, x):
@@ -49,16 +154,16 @@ class SSLModel(nn.Module):
             self.model.to(input_data.device, dtype=input_data.dtype)
             self.model.train()
 
-        if True:
-            # input should be in shape (batch, length)
-            if input_data.ndim == 3:
-                input_tmp = input_data[:, :, 0]
-            else:
-                input_tmp = input_data
+        # input should be in shape (batch, length)
+        if input_data.ndim == 3:
+            input_tmp = input_data[:, :, 0]
+        else:
+            input_tmp = input_data
 
-            # [batch, length, dim]
-            emb = self.model(input_tmp, mask=False, features_only=True)["x"]
-        return emb
+        # [batch, length, dim]
+        if self.backend == "fairseq":
+            return self.model(input_tmp, mask=False, features_only=True)["x"]
+        return self.model(input_tmp).last_hidden_state
 
 
 # ---------AASIST back-end------------------------#
@@ -447,7 +552,7 @@ class Residual_block(nn.Module):
 
 class Model(nn.Module):
     # def __init__(self, args,device):
-    def __init__(self, device, wav2net2_path):
+    def __init__(self, device, wav2net2_path=None, ssl_backend="transformers"):
         super().__init__()
         self.device = device
 
@@ -460,7 +565,7 @@ class Model(nn.Module):
         ####
         # create network wav2vec 2.0
         ####
-        self.ssl_model = SSLModel(self.device, str(wav2net2_path))
+        self.ssl_model = SSLModel(self.device, wav2net2_path, backend=ssl_backend)
         self.LL = nn.Linear(self.ssl_model.out_dim, 128)
 
         self.first_bn = nn.BatchNorm2d(num_features=1)

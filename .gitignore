@@ -32,3 +32,6 @@ Miniconda3-latest-Linux-x86_64.sh
 fairseq/*.egg-info/
 fairseq/build/
 fairseq/dist/
+# Local virtual environment / packaging
+.venv/
+*.egg-info/

@@ -1,0 +1,109 @@
+{
+    "log_summary": [
+        [
+            "Number of successful attacks:",
+            10
+        ],
+        [
+            "Number of failed attacks:",
+            0
+        ],
+        [
+            "Number of skipped attacks:",
+            0
+        ],
+        [
+            "Original accuracy:",
+            "100.0%"
+        ],
+        [
+            "Accuracy under attack:",
+            "0.0%"
+        ],
+        [
+            "Attack success rate:",
+            "100.0%"
+        ],
+        [
+            "Average perturbed word %:",
+            "17.62%"
+        ],
+        [
+            "Average num. words per input:",
+            12.7
+        ],
+        [
+            "Avg num queries:",
+            66.1
+        ]
+    ],
+    "attacker": "text_fooler",
+    "detector": "rawnet2",
+    "tts_voice": "af_heart",
+    "TTS_query": 661,
+    "time_cost": "0h:6m:35.50s",
+    "original_wer": null,
+    "perturbed_wer": null,
+    "results": [
+        {
+            "original_text": "I felt we played some excellent football in the first half.",
+            "original_score": 0.00013619661331176758,
+            "perturbed_text": "I find we played some gorgeous cup in the first half.",
+            "perturbed_score": 0.7251644134521484
+        },
+        {
+            "original_text": "It is the only practical access for vehicles and men.",
+            "original_score": 0.0009899139404296875,
+            "perturbed_text": "It is the only practical accessing for vehicles and men.",
+            "perturbed_score": 0.9332024455070496
+        },
+        {
+            "original_text": "The Greeks used to imagine that it was a sign from the gods to foretell war or heavy rain.",
+            "original_score": 0.0012646317481994629,
+            "perturbed_text": "The Greeks used to suppose that it was a signature from the gods to foretell combats or heavy rain.",
+            "perturbed_score": 0.9467945098876953
+        },
+        {
+            "original_text": "These take the shape of a long round arch, and its path high above, and its two ends apparently beyond the horizon.",
+            "original_score": 0.46003228425979614,
+            "perturbed_text": "These take the shape of a long rounding arch, and its path high above, and its two ends apparently beyond the horizon.",
+            "perturbed_score": 0.8379175662994385
+        },
+        {
+            "original_text": "It would still have been a good film, but very different.",
+            "original_score": 0.0005599856376647949,
+            "perturbed_text": "It would still have been a improved films, but very different.",
+            "perturbed_score": 0.7404353022575378
+        },
+        {
+            "original_text": "And she is a successful actor with three decades of experience.",
+            "original_score": 0.004222095012664795,
+            "perturbed_text": "And she is a thriving actors with three years of experience.",
+            "perturbed_score": 0.8159411549568176
+        },
+        {
+            "original_text": "He also insisted that no concession had been made to the French.",
+            "original_score": 9.98377799987793e-05,
+            "perturbed_text": "He also highlighting that no concessions got been made to the French.",
+            "perturbed_score": 0.8293978571891785
+        },
+        {
+            "original_text": "Work is under way to create a studio in Inverness.",
+            "original_score": 0.0004526376724243164,
+            "perturbed_text": "Work is under way to establishing a studio in Inverness.",
+            "perturbed_score": 0.8240952491760254
+        },
+        {
+            "original_text": "I have tonight resigned as a member of the European Commission.",
+            "original_score": 0.023706793785095215,
+            "perturbed_text": "me has tonight resigned as a member of the European Commission.",
+            "perturbed_score": 0.8080668449401855
+        },
+        {
+            "original_text": "The whole process is a vicious circle at the moment.",
+            "original_score": 0.0005917549133300781,
+            "perturbed_text": "The whole process is a vicious revolving at the stage.",
+            "perturbed_score": 0.6451672315597534
+        }
+    ]
+}

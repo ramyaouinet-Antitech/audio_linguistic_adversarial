@@ -1,36 +1,77 @@
 import os
 import json
 import time
+from platform_utils import get_device  # before torch
 import torch
-import tomli
 import struct
 import hashlib
 import librosa
+import numpy as np
 import requests
 import warnings
-import torchaudio
 import soundfile as sf
-from TTS.api import TTS
-from kokoro import KPipeline
 from typing import Type, Dict
 from dotenv import load_dotenv
-from omegaconf import OmegaConf
-from cached_path import cached_path
 from importlib.resources import files
-from f5_tts.model import DiT
-from f5_tts.infer.utils_infer import (
-    target_rms,
-    cross_fade_duration,
-    nfe_step,
-    cfg_strength,
-    sway_sampling_coef,
-    speed,
-    fix_duration,
-    infer_process,
-    load_model,
-    load_vocoder
-)
+# Heavy TTS backends (kokoro, Coqui TTS, f5_tts) are imported inside the class
+# that needs them, so only the selected backend has to be installed.
 from vars import tts_cache_dir, f5tts_path
+
+# Reference clips for voice cloning, resolved relative to the repo so the
+# code works from any working directory.
+VOICE_PROFILE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "voice_profiles")
+
+
+def patch_torchaudio_load():
+    """Make torchaudio.load work without FFmpeg.
+
+    torchaudio >= 2.9 decodes audio through torchcodec, which needs FFmpeg's
+    shared libraries on the system. F5-TTS and Coqui XTTS only call
+    torchaudio.load on reference WAV clips, which soundfile (libsndfile) reads
+    natively, so fall back to soundfile when torchcodec/FFmpeg is unavailable.
+    """
+    try:
+        import torchaudio
+    except ImportError:
+        return
+    if getattr(torchaudio.load, "_ling_adv_fallback", False):
+        return
+    original = torchaudio.load
+    state = {"use_soundfile": False}
+
+    def load(uri, frame_offset=0, num_frames=-1, *args, **kwargs):
+        if not state["use_soundfile"]:
+            try:
+                return original(uri, frame_offset, num_frames, *args, **kwargs)
+            except (OSError, RuntimeError, ImportError) as e:
+                if not isinstance(uri, (str, os.PathLike)):
+                    raise
+                warnings.warn(f"torchaudio.load unavailable ({type(e).__name__}: FFmpeg/torchcodec); "
+                              "using soundfile instead.")
+                state["use_soundfile"] = True
+        stop = None if num_frames is None or num_frames < 0 else frame_offset + num_frames
+        data, sr = sf.read(str(uri), start=frame_offset, stop=stop, dtype="float32", always_2d=True)
+        return torch.from_numpy(data.T.copy()), sr
+
+    load._ling_adv_fallback = True
+    torchaudio.load = load
+
+
+def reference_wav(path):
+    """Return a WAV version of a reference clip (converting e.g. mp3 once).
+
+    TTS libraries decode mp3 via torchaudio/torchcodec, which needs FFmpeg;
+    converting with librosa/soundfile avoids that system dependency.
+    """
+    if path.lower().endswith(".wav"):
+        return path
+    out_dir = os.path.join(tts_cache_dir, "reference_wavs")
+    os.makedirs(out_dir, exist_ok=True)
+    out = os.path.join(out_dir, os.path.splitext(os.path.basename(path))[0] + ".wav")
+    if not os.path.exists(out):
+        audio, sr = librosa.load(path, sr=None, mono=True)
+        sf.write(out, audio, sr)
+    return out
 from utils import HiddenPrints
 
 load_dotenv()
@@ -52,13 +93,17 @@ def hash_to_int32(text):
     return str(int32_value)
 
 class TTSGenerator:
+    # Bump when the audio a subclass writes changes, so stale cached files are
+    # not reused. Cache layout: <tts_cache_dir>/<ClassName>-v<N>/<voice>/<hash>.wav
+    cache_version = 1
 
     def __init__(self, voice = None):
         self.is_commercial = False
-        self.output_dir = tts_cache_dir
+        self.cache_root = os.path.join(tts_cache_dir, f"{type(self).__name__}-v{self.cache_version}")
+        self.output_dir = self.cache_root
         self.voice = voice
         if voice:
-            self.output_dir = os.path.join(self.output_dir, voice)
+            self.output_dir = os.path.join(self.cache_root, voice)
 
         os.makedirs(self.output_dir, exist_ok=True)
 
@@ -98,10 +143,7 @@ class TTSGenerator:
         raise NotImplementedError("Subclasses must override generate_audio()")
 
     def update_voice(self, new_voice):
-        if self.voice is None:
-            self.output_dir = os.path.join(self.output_dir, new_voice)
-        else:
-            self.output_dir = self.output_dir.replace(self.voice, new_voice)
+        self.output_dir = os.path.join(self.cache_root, new_voice)
         os.makedirs(self.output_dir, exist_ok=True)
         self.voice = new_voice
 
@@ -109,8 +151,14 @@ class TTSGenerator:
         raise NotImplementedError("Subclasses must override get_voice_profiles()")
 
 class KokoroTTS(TTSGenerator):
-    def __init__(self, voice = 'af_heart', sampling_rate = 22050):
+    # v2: files are written at Kokoro's native 24 kHz. v1 (the original code)
+    # wrote 24 kHz samples with a 22,050 Hz header, i.e. mislabelled audio.
+    cache_version = 2
+    NATIVE_SAMPLE_RATE = 24000
+
+    def __init__(self, voice = 'af_heart', sampling_rate = NATIVE_SAMPLE_RATE):
         super().__init__(voice)
+        from kokoro import KPipeline
         self.tts_pipeline = KPipeline(lang_code='a')
         self.voices = ['af_heart', 'am_adam', 'bf_lily', 'bm_george']
         self.voice = voice
@@ -130,6 +178,9 @@ class KokoroTTS(TTSGenerator):
         )
 
         for i, (gs, ps, audio) in enumerate(generator):
+            audio = audio.cpu().numpy() if hasattr(audio, "cpu") else np.asarray(audio)
+            if self.sampling_rate != self.NATIVE_SAMPLE_RATE:
+                audio = librosa.resample(audio, orig_sr=self.NATIVE_SAMPLE_RATE, target_sr=self.sampling_rate)
             sf.write(output_paths[i], audio, self.sampling_rate)
 
         return output_paths
@@ -140,13 +191,21 @@ class CoquiTTS(TTSGenerator):
     def __init__(self, voice = 'DonaldTrump', base_voice = 'af_heart'):
         super().__init__(voice)
         self.voice_profiles = {
-            "DonaldTrump": 'voice_profiles/DonaldTrump.mp3',
-            "ElonMusk": 'voice_profiles/ElonMusk.wav',
-            "TaylorSwift": 'voice_profiles/TaylorSwift.wav',
-            "OprahWinfrey": 'voice_profiles/OprahWinfrey.wav',
+            "DonaldTrump": os.path.join(VOICE_PROFILE_DIR, 'DonaldTrump.mp3'),
+            "ElonMusk": os.path.join(VOICE_PROFILE_DIR, 'ElonMusk.wav'),
+            "TaylorSwift": os.path.join(VOICE_PROFILE_DIR, 'TaylorSwift.wav'),
+            "OprahWinfrey": os.path.join(VOICE_PROFILE_DIR, 'OprahWinfrey.wav'),
         }
         self.update_voice(voice)
-        self.tts = TTS("tts_models/multilingual/multi-dataset/xtts_v2", progress_bar = False).to('cuda')
+        if os.environ.get("COQUI_TOS_AGREED") != "1":
+            raise RuntimeError(
+                "XTTS v2 is distributed under the Coqui Public Model License (non-commercial use only: "
+                "https://coqui.ai/cpml). After reading it, set COQUI_TOS_AGREED=1 (e.g. in .env) to use CoquiTTS."
+            )
+        patch_torchaudio_load()
+        from TTS.api import TTS
+        # `coqui-tts` (maintained fork of Coqui TTS) keeps the `TTS` import name.
+        self.tts = TTS("tts_models/multilingual/multi-dataset/xtts_v2", progress_bar = False).to(get_device())
 
     def get_voice_profiles(self):
         return list(self.voice_profiles.keys())
@@ -159,7 +218,7 @@ class CoquiTTS(TTSGenerator):
         return output_paths
 
     def update_voice(self, voice):
-        self.speaker_wav = self.voice_profiles[voice]
+        self.speaker_wav = reference_wav(self.voice_profiles[voice])
         super().update_voice(voice)
         self.voice = voice
 
@@ -167,6 +226,15 @@ class CoquiTTS(TTSGenerator):
 class F5TTSGenerator(TTSGenerator):
     def __init__(self, voice = 'f5tts_male'):
         super().__init__(voice)
+        try:
+            import tomllib as tomli  # Python 3.11+
+        except ImportError:
+            import tomli
+        from omegaconf import OmegaConf
+        from cached_path import cached_path
+        from f5_tts.model import DiT
+        from f5_tts.infer.utils_infer import load_model, load_vocoder
+        patch_torchaudio_load()
         config_path = os.path.join(files("f5_tts").joinpath("infer/examples/basic"), "basic.toml")
 
         config = tomli.load(open(config_path, "rb"))
@@ -177,13 +245,18 @@ class F5TTSGenerator(TTSGenerator):
 
         self.voice_map = {
             "f5tts_male": (ref_audio, ref_text),
-            "BradPitt": ("voice_profiles/BradPitt.wav", "I had a few. I I I met some stranger who who who talked about an acting class and I went to this class and turned things, you know, pointed me in a great")
+            # Used for the paper's case study (Sec. 7); not part of the main grid.
+            "BradPitt": (os.path.join(VOICE_PROFILE_DIR, "BradPitt.wav"), "I had a few. I I I met some stranger who who who talked about an acting class and I went to this class and turned things, you know, pointed me in a great")
         }
 
         self.update_voice(voice)
 
         model_cls = DiT
-        model_cfg = str(files("f5_tts").joinpath("configs/F5TTS_Base_train.yaml"))
+        # Original F5-TTS Base (1.2M steps, Vocos), as in the paper. The config
+        # was renamed from F5TTS_Base_train.yaml to F5TTS_Base.yaml in f5-tts 1.x.
+        model_cfg = next(str(files("f5_tts").joinpath(f"configs/{name}"))
+                         for name in ("F5TTS_Base.yaml", "F5TTS_Base_train.yaml")
+                         if files("f5_tts").joinpath(f"configs/{name}").is_file())
         model_cfg = OmegaConf.load(model_cfg).model.arch
         ckpt_file = str(cached_path("hf://SWivid/F5-TTS/F5TTS_Base/model_1200000.safetensors", cache_dir = f5tts_path))
         self.vocoder_name = "vocos"
@@ -202,7 +275,9 @@ class F5TTSGenerator(TTSGenerator):
         self.sampling_rate = 22050
 
     def get_voice_profiles(self):
-        return list(self.voice_map.keys())
+        # The paper's main experiments use one F5 profile ("F5 (Male)");
+        # BradPitt (case study) is available via --voices BradPitt.
+        return ["f5tts_male"]
 
     def update_voice(self, new_voice):
         self.ref_audio, self.ref_text = self.voice_map[new_voice]
@@ -211,6 +286,10 @@ class F5TTSGenerator(TTSGenerator):
         return
 
     def single_infer(self, gen_text, wave_path):
+        from f5_tts.infer.utils_infer import (
+            target_rms, cross_fade_duration, nfe_step, cfg_strength,
+            sway_sampling_coef, speed, fix_duration, infer_process,
+        )
         audio_wave, final_sample_rate, _ = infer_process(
             self.ref_audio,
             self.ref_text,
@@ -257,11 +336,13 @@ def openai_tts(transcript, out_path, voice = "shimmer", model = "tts-1"):
         "model": model,
         "input": transcript,
         "voice": voice,
-        'speed': 1
+        'speed': 1,
+        "response_format": "wav",
     }
 
-    r = requests.post(url, headers=headers, data=json.dumps(data))
-    
+    r = requests.post(url, headers=headers, data=json.dumps(data), timeout=120)
+    r.raise_for_status()
+
     audio_content = r.content
         
     with open(out_path, 'wb') as f:
@@ -284,12 +365,9 @@ class OpenAITTS(TTSGenerator):
         
         for text, output_path in zip(texts, output_paths):
             openai_tts(transcript = text, out_path=output_path, voice = self.voice)
-            audio, orig_sr = torchaudio.load(output_path)
-            if orig_sr != self.sampling_rate:
-                resampler = torchaudio.transforms.Resample(orig_sr, self.sampling_rate)
-                audio = resampler(audio)
-
-            torchaudio.save(output_path, audio, self.sampling_rate)
+            # Resample to our sampling rate.
+            audio, _ = librosa.load(output_path, sr=self.sampling_rate, mono=True)
+            sf.write(output_path, audio, self.sampling_rate, format="WAV")
     
         return output_paths
 

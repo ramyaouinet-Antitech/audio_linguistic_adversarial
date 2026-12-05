@@ -1,5 +1,6 @@
 import os
 import gc
+from platform_utils import get_device, free_memory, load_checkpoint  # before torch
 import math
 import json
 import yaml
@@ -8,27 +9,44 @@ import random
 import librosa
 import requests
 import mimetypes
-import torchaudio
 import numpy as np
-import unicodedata
 from typing import Type, Dict
-from pydub import AudioSegment
-### Detector Models
-from asv_models.aasist2 import Model
-from asv_models.rawnet2 import RawNet
-from asv_models import AASIST
-from asv_models.CLADModel import  DownStreamLinearClassifier
-from transformers import AutoModelForSpeechSeq2Seq, AutoProcessor, pipeline
+import soundfile as sf
+# Detector model code (fairseq, transformers, ...) is imported lazily inside each
+# loader so that API-only runs don't need the local model stack installed.
 
 from utils import hash_to_int32
 from tts_utils import TTSGenerator, KokoroTTS, CoquiTTS, F5TTSGenerator, OpenAITTS
-from vars import aasist2_path, rawnet2_path, clad_path, detector_cache_dir, wav2net2_path
+from vars import aasist2_path, rawnet2_path, clad_path, detector_cache_dir, wav2net2_path, ensure_checkpoint
+from api_detector import APIDetector
 
 from dotenv import load_dotenv
 load_dotenv()
 
 import nltk
-nltk.download('averaged_perceptron_tagger_eng')
+
+
+def _ensure_nltk(resource, path):
+    try:
+        nltk.data.find(path)
+    except LookupError:
+        nltk.download(resource, quiet=True)
+
+
+# Needed by TextAttack's part-of-speech constraint.
+_ensure_nltk('averaged_perceptron_tagger_eng', 'taggers/averaged_perceptron_tagger_eng')
+
+# AASIST2, RawNet2 and CLAD were trained on ASVspoof audio: 16 kHz, with a
+# fixed input length of 64,600 samples (~4.04 s).
+DETECTOR_SAMPLE_RATE = 16000
+WINDOW_SAMPLES = 64600
+WINDOW_MODES = ("full", "first")
+WINDOW_AGGREGATIONS = ("mean", "min")
+# Reproduces the original pipeline used for the paper: no resampling (the
+# detector sees the TTS's native sample rate) and only the first window.
+LEGACY_AUDIO_OPTIONS = {"sample_rate": None, "window_mode": "first", "window_agg": "mean"}
+DEFAULT_AUDIO_OPTIONS = {"sample_rate": DETECTOR_SAMPLE_RATE, "window_mode": "full", "window_agg": "mean"}
+
 
 def pad(x, max_len=64600):
     x_len = x.shape[0]
@@ -38,6 +56,22 @@ def pad(x, max_len=64600):
     num_repeats = int(max_len / x_len) + 1
     padded_x = np.tile(x, (1, num_repeats))[:, :max_len][0]
     return padded_x
+
+
+def window_audio(x, win=WINDOW_SAMPLES, mode="full"):
+    """Split 1-D audio into fixed-length detector inputs.
+
+    full:  cover the whole clip with non-overlapping windows; the last window
+           is aligned to the end of the clip so nothing is padded or dropped.
+    first: legacy behaviour, only the first `win` samples are scored.
+    Clips shorter than one window are tiled up to `win` (as in training).
+    """
+    if len(x) <= win or mode == "first":
+        return [pad(x, win)]
+    starts = list(range(0, len(x) - win + 1, win))
+    if starts[-1] + win < len(x):
+        starts.append(len(x) - win)
+    return [x[s:s + win] for s in starts]
 
 def set_random_seed(random_seed):
     torch.manual_seed(random_seed)
@@ -54,11 +88,22 @@ def set_random_seed(random_seed):
     return
 
 class DeepfakeDetector:
-    def __init__(self, tts: TTSGenerator, batch_size = 4):
+    # Max windows per forward pass (long clips produce several windows).
+    max_windows_per_forward = 16
+
+    def __init__(self, tts: TTSGenerator, batch_size = 4, audio_options = None):
         # Prepare detector
+        opts = dict(DEFAULT_AUDIO_OPTIONS, **(audio_options or {}))
+        if opts["window_mode"] not in WINDOW_MODES:
+            raise ValueError(f"window_mode must be one of {WINDOW_MODES}")
+        if opts["window_agg"] not in WINDOW_AGGREGATIONS:
+            raise ValueError(f"window_agg must be one of {WINDOW_AGGREGATIONS}")
+        self.sample_rate = opts["sample_rate"]  # None = keep the file's native rate (legacy)
+        self.window_mode = opts["window_mode"]
+        self.window_agg = opts["window_agg"]
         self.rest_cnt = 0
         self.is_commercial = False
-        self.device = 'cuda' if torch.cuda.is_available() else 'cpu'                  
+        self.device = get_device()
         set_random_seed(1234)
         self.tts = tts
         self.batch_size = batch_size
@@ -69,9 +114,7 @@ class DeepfakeDetector:
     
     def reload(self):
         del self.model
-        for _ in range(3):
-            torch.cuda.empty_cache()
-            gc.collect()
+        free_memory()
 
         self.load()
 
@@ -88,23 +131,42 @@ class DeepfakeDetector:
     def update_voice(self, voice):
         self.tts.update_voice(voice)
     
+    def audio_pipeline_info(self):
+        return {"detector_sample_rate": self.sample_rate or "native (not resampled)",
+                "window_samples": WINDOW_SAMPLES,
+                "window_mode": self.window_mode,
+                "window_agg": self.window_agg}
+
     def prepare_detector_data(self, audio_files):
-        cut = 64600  # take ~4 sec audio (64600 samples)
-        x_inp = []
-        _x_inp = []
-        for file in audio_files:
+        """Load, resample and window each file.
+
+        Returns (windows [N, WINDOW_SAMPLES] on device, owners [N]) where
+        owners[i] is the index of the file window i came from.
+        """
+        windows, owners = [], []
+        for idx, file in enumerate(audio_files):
             try:
-                X, fs = librosa.load(file, sr=None)
-            except:
-                raise ValueError(file)
-            cut = max(cut, X.size)
-            _x_inp.append(X)
-        for X in _x_inp:
-            X_pad = pad(X, 64600)
-            x_inp.append(torch.Tensor(X_pad))
-        
-        x_inp = torch.stack(x_inp, dim = 0).to(self.device)
-        return x_inp
+                # Resample to the rate the detector was trained on.
+                X, _ = librosa.load(file, sr=self.sample_rate, mono=True)
+            except Exception as e:
+                raise ValueError(f"Could not load audio {file}: {e}") from e
+            for w in window_audio(X, WINDOW_SAMPLES, self.window_mode):
+                windows.append(torch.from_numpy(np.ascontiguousarray(w, dtype=np.float32)))
+                owners.append(idx)
+        return torch.stack(windows, dim = 0).to(self.device), np.array(owners)
+
+    def score_windows(self, windows):
+        """P(real) for each window, in chunks to bound memory."""
+        out = []
+        with torch.no_grad():  # BN running stats still update in train mode (calibration)
+            for i in range(0, windows.shape[0], self.max_windows_per_forward):
+                logits = self.model(windows[i:i + self.max_windows_per_forward])
+                out.append(torch.softmax(logits, dim = 1)[:, 1].float().cpu().numpy().ravel())
+        return np.concatenate(out)
+
+    def aggregate(self, window_probs, owners, n_files):
+        agg = np.mean if self.window_agg == "mean" else np.min
+        return np.array([agg(window_probs[owners == i]) for i in range(n_files)])
     
     def __call__(self, texts):
         if isinstance(texts, str):
@@ -121,16 +183,13 @@ class DeepfakeDetector:
                 probs.append(np.array([-100]))
                 continue
 
-            detector_inputs = self.prepare_detector_data(paths)
-            _probs = self.model(detector_inputs)
-            test_probs = torch.softmax(_probs, dim = 1)[:, 1].data.cpu().numpy().ravel()
-            probs.append(test_probs)
+            windows, owners = self.prepare_detector_data(paths)
+            window_probs = self.score_windows(windows)
+            probs.append(self.aggregate(window_probs, owners, len(paths)))
             self.rest_cnt += len(_texts)
             if self.rest_cnt > 50:
                 self.rest_cnt = 0
-                for _ in range(3):
-                    torch.cuda.empty_cache()
-                    gc.collect()
+                free_memory()
             
         probs = np.concatenate(probs, 0)
         labels = probs > 0.5
@@ -140,9 +199,10 @@ class AASIST2Detector(DeepfakeDetector):
     def __init__(self, 
                  tts: TTSGenerator, 
                  calibration_data = None, 
-                 batch_size = 4):
+                 batch_size = 4,
+                 audio_options = None):
         
-        super().__init__(tts=tts, batch_size = batch_size)
+        super().__init__(tts=tts, batch_size = batch_size, audio_options = audio_options)
         self.detector_name = "aasist2"
         if isinstance(tts, F5TTSGenerator):
             calibration_data = calibration_data[:300] if calibration_data else None
@@ -152,9 +212,27 @@ class AASIST2Detector(DeepfakeDetector):
         self.load()
 
     def load(self):
-        self.model = Model(self.device, wav2net2_path)
+        from asv_models.aasist2 import Model, convert_fairseq_state_dict
+        # transformers (default, all platforms) or the original fairseq front end
+        # (Linux + Python 3.10, `install.py --with-aasist2`).
+        backend = os.environ.get("LING_ADV_AASIST2_BACKEND", "transformers").strip().lower()
+        ensure_checkpoint(aasist2_path)
+        state = load_checkpoint(aasist2_path)
+        if backend == "fairseq":
+            try:
+                import fairseq  # noqa: F401
+            except ImportError as e:
+                raise RuntimeError(
+                    "LING_ADV_AASIST2_BACKEND=fairseq needs fairseq (Linux + Python 3.10: "
+                    "`python install.py --with-aasist2`). Unset it to use the transformers backend."
+                ) from e
+            ensure_checkpoint(wav2net2_path)
+            self.model = Model(self.device, wav2net2_path, ssl_backend="fairseq")
+        else:
+            self.model = Model(self.device, ssl_backend="transformers")
+            state = convert_fairseq_state_dict(state, self.model)
         self.model = self.model.to(self.device)
-        self.model.load_state_dict(torch.load(aasist2_path, map_location=self.device))
+        self.model.load_state_dict(state)  # strict: every weight must be placed
         self.model.eval()
         self.calibrate_bn_stats()
 
@@ -163,9 +241,10 @@ class RawNet2Detector(DeepfakeDetector):
     def __init__(self, 
                  tts: TTSGenerator, 
                  calibration_data = None, 
-                 batch_size = 4):
+                 batch_size = 4,
+                 audio_options = None):
         
-        super().__init__(tts=tts, batch_size = batch_size)
+        super().__init__(tts=tts, batch_size = batch_size, audio_options = audio_options)
         self.detector_name = "rawnet2"
         self.calibration_data = calibration_data
         if self.calibration_data:
@@ -179,13 +258,15 @@ class RawNet2Detector(DeepfakeDetector):
         
 
     def load(self):
+        from asv_models.rawnet2 import RawNet
+        ensure_checkpoint(rawnet2_path)
         dir_yaml = os.path.splitext('data/model_config_RawNet2')[0] + '.yaml'
 
         with open(dir_yaml, 'r') as f_yaml:
             parser1 = yaml.load(f_yaml,Loader=yaml.FullLoader)
 
         self.model = RawNet(parser1['model'],  self.device).to( self.device)
-        self.model.load_state_dict(torch.load(rawnet2_path, map_location= self.device))
+        self.model.load_state_dict(load_checkpoint(rawnet2_path))
         self.model.eval()
         self.calibrate_bn_stats()
 
@@ -194,8 +275,9 @@ class CLADDetector(DeepfakeDetector):
     def __init__(self, 
                  tts: TTSGenerator, 
                  calibration_data = None, 
-                 batch_size = 4):
-        super().__init__(tts=tts, batch_size = batch_size)
+                 batch_size = 4,
+                 audio_options = None):
+        super().__init__(tts=tts, batch_size = batch_size, audio_options = audio_options)
         self.detector_name = "clad"
         self.calibration_data = calibration_data
         if self.calibration_data:
@@ -209,14 +291,17 @@ class CLADDetector(DeepfakeDetector):
         self.load()
         
     def load_model(self):
-        
+        from asv_models import AASIST
+        from asv_models.CLADModel import DownStreamLinearClassifier
+        ensure_checkpoint(clad_path)
+
         with open("data/AASIST.conf", "r") as f_json:        
             aasist_config = json.loads(f_json.read())
 
         aasist_model_config = aasist_config["model_config"]
         aasist_encoder = AASIST.AasistEncoder(aasist_model_config).to(self.device)
         downstream_model = DownStreamLinearClassifier(aasist_encoder, input_depth=160)
-        checkpoint = torch.load(clad_path, map_location=self.device)
+        checkpoint = load_checkpoint(clad_path)
         downstream_model.load_state_dict(checkpoint["state_dict"])
         downstream_model = downstream_model.to(self.device)
         return downstream_model
@@ -230,9 +315,10 @@ class CLADDetector(DeepfakeDetector):
 ### Commercial Detector
 
 def get_audio_length(file_path):
-    audio = AudioSegment.from_file(file_path)
-    duration_seconds = len(audio) / 1000  # Duration in seconds
-    return duration_seconds
+    try:
+        return float(sf.info(file_path).duration)
+    except Exception:
+        return float(librosa.get_duration(path=file_path))
 
 class CommercialDetector:
     def __init__(self, tts: TTSGenerator = None, voice = None):
@@ -417,9 +503,10 @@ class DeepMediaAIDetector(CommercialDetector):
 class STTPipeline:
     def __init__(self, device = None, batch_size = 4, auto_cache = True):
         if device is None:
-            device = 'cuda' if torch.cuda.is_available() else 'cpu'
+            device = get_device()
 
-        torch_dtype = torch.float16 if torch.cuda.is_available() else torch.float32
+        from transformers import AutoModelForSpeechSeq2Seq, AutoProcessor, pipeline
+        torch_dtype = torch.float16 if str(device).startswith('cuda') else torch.float32
 
         model_id = "openai/whisper-large-v3-turbo"
 
@@ -455,8 +542,7 @@ class STTPipeline:
     def __call__(self, audio_paths):
         if self.auto_cache:
             ### Replace extension .wav to .txt, then save as the same place
-            ext = audio_paths[0].split(".")[-1]
-            cached_paths = [path.replace(ext, ".txt") for path in audio_paths]
+            cached_paths = [os.path.splitext(path)[0] + ".txt" for path in audio_paths]
             results = []
             pending = []
             for idx, (cached_path, audio_path) in enumerate(zip(cached_paths, audio_paths)):
@@ -492,5 +578,6 @@ ASV_MODELS_REGISTER: Dict[str, Type[DeepfakeDetector] | Type[CommercialDetector]
     "CLAD": CLADDetector,
     "RAWNET2": RawNet2Detector,
     "HIVEAI": HiveAIDetector,
-    "DEEPID": DeepMediaAIDetector
+    "DEEPID": DeepMediaAIDetector,
+    "API": APIDetector,  # any HTTP detector, configured via --api-config / --api-url
 }

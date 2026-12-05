@@ -6,7 +6,8 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-CACHED_DIR = Path.home() / ".cache" / "audio_linguistic_adversarial"
+# Override with LING_ADV_CACHE_DIR (e.g. to put models on another drive).
+CACHED_DIR = Path(os.environ.get("LING_ADV_CACHE_DIR") or (Path.home() / ".cache" / "audio_linguistic_adversarial"))
 CACHED_DIR.mkdir(parents=True, exist_ok=True)
 MODEL_DIR = CACHED_DIR / "models"
 MODEL_DIR.mkdir(parents=True, exist_ok=True)
@@ -59,22 +60,23 @@ def download_file(url: str, destination_path: Path):
             file.write(data)
     progress_bar.close()
     if total_size_in_bytes != 0 and progress_bar.n != total_size_in_bytes:
-        print("ERROR, something went wrong during download")
+        raise IOError(f"Incomplete download of {destination_path.name}")
     print(f"Downloaded {destination_path.name} to {destination_path}")
 
 
-for model_config in model_configs:
-    model_path = model_config["path"]
-    model_url = model_config["url"]
-    print(model_path)
+_MODEL_URLS = {str(c["path"]): c["url"] for c in model_configs}
 
-    if not model_path.exists():
-        try:
-            print(f"Start downloading model checkpoint: {model_path.name}")
-            download_file(model_url, model_path)
-        except requests.exceptions.RequestException as e:
-            print(f"Error downloading {model_path.name}: {e}")
-        except Exception as e:
-            print(f"An unexpected error occurred while downloading {model_path.name}: {e}")
-    else:
-        pass
+
+def ensure_checkpoint(model_path: Path) -> Path:
+    """Download a checkpoint on first use (instead of at import time)."""
+    model_path = Path(model_path)
+    if model_path.exists():
+        return model_path
+    url = _MODEL_URLS.get(str(model_path))
+    if url is None:
+        raise FileNotFoundError(f"No checkpoint at {model_path} and no known download URL.")
+    print(f"Start downloading model checkpoint: {model_path.name}")
+    tmp_path = model_path.with_suffix(model_path.suffix + ".part")
+    download_file(url, tmp_path)
+    tmp_path.rename(model_path)
+    return model_path
