@@ -45,6 +45,9 @@ def server(tmp_path, monkeypatch):
         return original(kind, spec, commands, expected_outputs=expected_outputs, files=files)
 
     monkeypatch.setattr(s.jobs, "create", fake_create)
+    # The core CI job installs no TTS / torch; execution is stubbed above, so
+    # report every optional package as present to exercise the validation logic.
+    monkeypatch.setattr(s, "_installed", lambda pkg: True)
     s._platform_cache.update({"device": "test"})
     yield s
     for j in s.jobs.running():
