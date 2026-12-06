@@ -1,0 +1,165 @@
+{
+    "log_summary": [
+        [
+            "Number of successful attacks:",
+            0
+        ],
+        [
+            "Number of failed attacks:",
+            10
+        ],
+        [
+            "Number of skipped attacks:",
+            0
+        ],
+        [
+            "Original accuracy:",
+            "100.0%"
+        ],
+        [
+            "Accuracy under attack:",
+            "100.0%"
+        ],
+        [
+            "Attack success rate:",
+            "0.0%"
+        ],
+        [
+            "Average perturbed word %:",
+            "nan%"
+        ],
+        [
+            "Average num. words per input:",
+            12.7
+        ],
+        [
+            "Avg num queries:",
+            74.2
+        ]
+    ],
+    "attacker": "pwws",
+    "detector": "rawnet2",
+    "tts_voice": "bf_lily",
+    "TTS_query": 634,
+    "time_cost": "0h:0m:52.59s",
+    "original_wer": null,
+    "perturbed_wer": null,
+    "results": [
+        {
+            "original_text": "I felt we played some excellent football in the first half.",
+            "original_score": 5.6684017181396484e-05,
+            "perturbed_text": "i felt we act some excellent football in the low one-half.",
+            "perturbed_score": 0.0005508661270141602
+        },
+        {
+            "original_text": "It is the only practical access for vehicles and men.",
+            "original_score": 0.00011235475540161133,
+            "perturbed_text": "It is the only practical access for vehicles and men.",
+            "perturbed_score": 0.00011235475540161133
+        },
+        {
+            "original_text": "The Greeks used to imagine that it was a sign from the gods to foretell war or heavy rain.",
+            "original_score": 6.765127182006836e-05,
+            "perturbed_text": "The Greeks use to think that it was a signal from the gods to foretell war or lowering rain.",
+            "perturbed_score": 9.334087371826172e-05
+        },
+        {
+            "original_text": "These take the shape of a long round arch, and its path high above, and its two ends apparently beyond the horizon.",
+            "original_score": 6.365776062011719e-05,
+            "perturbed_text": "These take the shape of a long round arch, and its itinerary eminent above, and its two end apparently beyond the horizon.",
+            "perturbed_score": 0.00011116266250610352
+        },
+        {
+            "original_text": "It would still have been a good film, but very different.",
+            "original_score": 5.7578086853027344e-05,
+            "perturbed_text": "It would still have been a good film, but very unlike.",
+            "perturbed_score": 0.0001283884048461914
+        },
+        {
+            "original_text": "And she is a successful actor with three decades of experience.",
+            "original_score": 5.507469177246094e-05,
+            "perturbed_text": "And she is a successful actor with three ten of experience.",
+            "perturbed_score": 0.0001831650733947754
+        },
+        {
+            "original_text": "He also insisted that no concession had been made to the French.",
+            "original_score": 6.216764450073242e-05,
+            "perturbed_text": "he likewise insisted that no concession had been urinate to the French.",
+            "perturbed_score": 8.100271224975586e-05
+        },
+        {
+            "original_text": "Work is under way to create a studio in Inverness.",
+            "original_score": 0.00014275312423706055,
+            "perturbed_text": "work is under room to create a studio in Inverness.",
+            "perturbed_score": 0.02387559413909912
+        },
+        {
+            "original_text": "I have tonight resigned as a member of the European Commission.",
+            "original_score": 5.5909156799316406e-05,
+            "perturbed_text": "i have tonight resign as a extremity of the European Commission.",
+            "perturbed_score": 6.628036499023438e-05
+        },
+        {
+            "original_text": "The whole process is a vicious circle at the moment.",
+            "original_score": 5.78761100769043e-05,
+            "perturbed_text": "The wholly process is a vicious circle at the moment.",
+            "perturbed_score": 6.872415542602539e-05
+        }
+    ],
+    "similarity": {
+        "encoder": "sentence-transformers/all-MiniLM-L6-v2",
+        "threshold": 0.84,
+        "metric": "angular",
+        "window_size": 15,
+        "threshold_source": "added (recipe has none)",
+        "avg_cos_successful": null
+    },
+    "audio_pipeline": {
+        "detector_sample_rate": 16000,
+        "window_samples": 64600,
+        "window_mode": "full",
+        "window_agg": "mean"
+    },
+    "calibration": {
+        "mode": "until_target",
+        "target_accuracy": 0.9,
+        "reached_target": true,
+        "stop_reason": "target",
+        "sentences": 0,
+        "best_at_sentences": 0,
+        "restored_best": false,
+        "val_size": 50,
+        "final_val_accuracy": 1.0,
+        "history": [
+            {
+                "sentences": 0,
+                "val_accuracy": 1.0,
+                "val_mean_p_real": 0.0004
+            }
+        ],
+        "bonafide": {
+            "files": 200,
+            "accuracy": 0.775,
+            "mean_p_real": 0.7935
+        },
+        "detector_eval": {
+            "spoof": {
+                "precision": 0.5263,
+                "recall": 1.0,
+                "f1": 0.6897
+            },
+            "bonafide": {
+                "precision": 1.0,
+                "recall": 0.775,
+                "f1": 0.8732
+            },
+            "n_spoof": 50,
+            "n_bonafide": 200,
+            "auc": 0.9965,
+            "eer": 0.0025
+        }
+    },
+    "tts": "KokoroTTS",
+    "tts_cache_dir": "/Users/ramyaouinet/.cache/audio_linguistic_adversarial/tts_outputs/KokoroTTS-v2/bf_lily",
+    "audio_encoder_similarity": 0.9999966621398926
+}

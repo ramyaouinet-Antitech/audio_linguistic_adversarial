@@ -1,0 +1,175 @@
+{
+    "log_summary": [
+        [
+            "Number of successful attacks:",
+            0
+        ],
+        [
+            "Number of failed attacks:",
+            5
+        ],
+        [
+            "Number of skipped attacks:",
+            0
+        ],
+        [
+            "Original accuracy:",
+            "100.0%"
+        ],
+        [
+            "Accuracy under attack:",
+            "100.0%"
+        ],
+        [
+            "Attack success rate:",
+            "0.0%"
+        ],
+        [
+            "Average perturbed word %:",
+            "nan%"
+        ],
+        [
+            "Average num. words per input:",
+            14.6
+        ],
+        [
+            "Avg num queries:",
+            129.8
+        ]
+    ],
+    "attacker": "pwws",
+    "detector": "rawnet2",
+    "tts_voice": "f5tts_male",
+    "TTS_query": 584,
+    "time_cost": "0h:23m:15.77s",
+    "original_wer": null,
+    "perturbed_wer": null,
+    "results": [
+        {
+            "original_text": "I felt we played some excellent football in the first half.",
+            "original_score": 0.4763975143432617,
+            "perturbed_text": "one felt we encounter some excellent football in the first half.",
+            "perturbed_score": 0.4998995065689087
+        },
+        {
+            "original_text": "It is the only practical access for vehicles and men.",
+            "original_score": 8.624792098999023e-05,
+            "perturbed_text": "It is the only practical access for vehicles and humans.",
+            "perturbed_score": 0.4777117967605591
+        },
+        {
+            "original_text": "The Greeks used to imagine that it was a sign from the gods to foretell war or heavy rain.",
+            "original_score": 0.00011426210403442383,
+            "perturbed_text": "The Greeks use to imagine that it was a sign from the gods to foretell war or gravid rain.",
+            "perturbed_score": 0.33331024646759033
+        },
+        {
+            "original_text": "These take the shape of a long round arch, and its path high above, and its two ends apparently beyond the horizon.",
+            "original_score": 0.00018852949142456055,
+            "perturbed_text": "These take the influence of a long round arch, and its path high above, and its two ends apparently beyond the horizon.",
+            "perturbed_score": 0.4168347120285034
+        },
+        {
+            "original_text": "It would still have been a good film, but very different.",
+            "original_score": 0.00011920928955078125,
+            "perturbed_text": "It would still have been a goodness film, but very different.",
+            "perturbed_score": 0.4984419345855713
+        }
+    ],
+    "similarity": {
+        "encoder": "sentence-transformers/all-MiniLM-L6-v2",
+        "threshold": 0.84,
+        "metric": "angular",
+        "window_size": 15,
+        "threshold_source": "added (recipe has none)",
+        "avg_cos_successful": null
+    },
+    "audio_pipeline": {
+        "detector_sample_rate": 16000,
+        "window_samples": 64600,
+        "window_mode": "full",
+        "window_agg": "mean"
+    },
+    "calibration": {
+        "mode": "until_target",
+        "target_accuracy": 0.9,
+        "reached_target": false,
+        "stop_reason": "plateau",
+        "sentences": 320,
+        "best_at_sentences": 200,
+        "restored_best": true,
+        "val_size": 50,
+        "final_val_accuracy": 0.74,
+        "history": [
+            {
+                "sentences": 0,
+                "val_accuracy": 0.26,
+                "val_mean_p_real": 0.793
+            },
+            {
+                "sentences": 40,
+                "val_accuracy": 0.42,
+                "val_mean_p_real": 0.5763
+            },
+            {
+                "sentences": 80,
+                "val_accuracy": 0.62,
+                "val_mean_p_real": 0.3975
+            },
+            {
+                "sentences": 120,
+                "val_accuracy": 0.72,
+                "val_mean_p_real": 0.2809
+            },
+            {
+                "sentences": 160,
+                "val_accuracy": 0.7,
+                "val_mean_p_real": 0.3093
+            },
+            {
+                "sentences": 200,
+                "val_accuracy": 0.74,
+                "val_mean_p_real": 0.2619
+            },
+            {
+                "sentences": 240,
+                "val_accuracy": 0.74,
+                "val_mean_p_real": 0.2798
+            },
+            {
+                "sentences": 280,
+                "val_accuracy": 0.74,
+                "val_mean_p_real": 0.2709
+            },
+            {
+                "sentences": 320,
+                "val_accuracy": 0.74,
+                "val_mean_p_real": 0.2839
+            }
+        ],
+        "bonafide": {
+            "files": 200,
+            "accuracy": 0.42,
+            "mean_p_real": 0.507
+        },
+        "detector_eval": {
+            "spoof": {
+                "precision": 0.2418,
+                "recall": 0.74,
+                "f1": 0.3645
+            },
+            "bonafide": {
+                "precision": 0.866,
+                "recall": 0.42,
+                "f1": 0.5657
+            },
+            "n_spoof": 50,
+            "n_bonafide": 200,
+            "auc": 0.7067,
+            "eer": 0.3
+        }
+    },
+    "tts": "F5TTSGenerator",
+    "tts_cache_dir": "/Users/ramyaouinet/.cache/audio_linguistic_adversarial/tts_outputs/F5TTSGenerator-v1/f5tts_male",
+    "audio_encoder_similarity": 0.9999337196350098
+}

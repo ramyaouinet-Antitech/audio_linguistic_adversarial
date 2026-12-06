@@ -1,0 +1,100 @@
+{
+    "log_summary": [
+        [
+            "Number of successful attacks:",
+            4
+        ],
+        [
+            "Number of failed attacks:",
+            0
+        ],
+        [
+            "Number of skipped attacks:",
+            1
+        ],
+        [
+            "Original accuracy:",
+            "80.0%"
+        ],
+        [
+            "Accuracy under attack:",
+            "0.0%"
+        ],
+        [
+            "Attack success rate:",
+            "100.0%"
+        ],
+        [
+            "Average perturbed word %:",
+            "10.63%"
+        ],
+        [
+            "Average num. words per input:",
+            14.6
+        ],
+        [
+            "Avg num queries:",
+            18.25
+        ]
+    ],
+    "attacker": "bert_attack",
+    "detector": "aasist2",
+    "tts_voice": "f5tts_male",
+    "TTS_query": 74,
+    "time_cost": "0h:2m:21.76s",
+    "original_wer": null,
+    "perturbed_wer": null,
+    "results": [
+        {
+            "original_text": "I felt we played some excellent football in the first half.",
+            "original_score": 0.05767589807510376,
+            "perturbed_text": "the felt we did some excellent football in the first half.",
+            "perturbed_score": 0.5336676239967346
+        },
+        {
+            "original_text": "It is the only practical access for vehicles and men.",
+            "original_score": 0.008574366569519043,
+            "perturbed_text": "the is the only practical access for vehicles and men.",
+            "perturbed_score": 0.6847550868988037
+        },
+        {
+            "original_text": "The Greeks used to imagine that it was a sign from the gods to foretell war or heavy rain.",
+            "original_score": 0.003337681293487549,
+            "perturbed_text": "The romans used to imagine that it was a sign from the gods to foretell war or heavy rain.",
+            "perturbed_score": 0.7811254262924194
+        },
+        {
+            "original_text": "These take the shape of a long round arch, and its path high above, and its two ends apparently beyond the horizon.",
+            "original_score": 0.096499502658844,
+            "perturbed_text": "these have the shape of a long round arch, and its path high above, and its two ends apparently beyond the horizon.",
+            "perturbed_score": 0.6975036263465881
+        },
+        {
+            "original_text": "It would still have been a good film, but very different.",
+            "original_score": 0.5398076176643372,
+            "perturbed_text": "It would still have been a good film, but very different.",
+            "perturbed_score": 0.5398076176643372
+        }
+    ],
+    "similarity": {
+        "encoder": "sentence-transformers/all-MiniLM-L6-v2",
+        "threshold": 0.84,
+        "metric": "angular",
+        "window_size": Infinity,
+        "threshold_source": "repo default",
+        "avg_cos_successful": 93.91
+    },
+    "audio_pipeline": {
+        "detector_sample_rate": "native (not resampled)",
+        "window_samples": 64600,
+        "window_mode": "first",
+        "window_agg": "mean"
+    },
+    "calibration": {
+        "mode": "fixed",
+        "sentences": 300
+    },
+    "tts": "F5TTSGenerator",
+    "tts_cache_dir": "/Users/ramyaouinet/.cache/audio_linguistic_adversarial/tts_outputs/F5TTSGenerator-v1/f5tts_male",
+    "audio_encoder_similarity": 0.9434429407119751
+}
