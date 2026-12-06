@@ -1,5 +1,6 @@
 """Real-speech sets: speaker/gender-balanced selection and set resolution (offline)."""
 import json
+import os
 
 import pytest
 
@@ -33,7 +34,7 @@ def test_resolve_folder_and_manifest(tmp_path, monkeypatch):
     (tmp_path / "a.wav").write_bytes(b"x")
     (tmp_path / "b.flac").write_bytes(b"x")
     (tmp_path / "notes.txt").write_text("x")
-    assert [p.split("/")[-1] for p in real_speech.resolve(str(tmp_path))] == ["a.wav", "b.flac"]
+    assert [os.path.basename(p) for p in real_speech.resolve(str(tmp_path))] == ["a.wav", "b.flac"]
 
     root = tmp_path / "cache"
     (root / "vctk").mkdir(parents=True)

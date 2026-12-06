@@ -109,6 +109,47 @@ Every attack only accepts word swaps that keep the sentence's meaning close to t
 
 Each results file records the constraint used under `similarity`, including `avg_cos_successful`. That is the paper's COS metric: the mean cosine similarity (0–100) between original and adversarial sentences of successful attacks.
 
+### MCP server
+
+The `ling_adv_mcp` package exposes the toolkit to any MCP client (Claude Code, Claude Desktop, IDEs and others), so an assistant can run attacks, evaluations and analyses on your machine.
+
+**Install:** `python install.py --extras attack,kokoro,mcp`, plus any other groups you need.
+
+**Register with Claude Code:**
+
+```bash
+claude mcp add ling-adv -- /path/to/repo/.venv/bin/ling-adv-mcp            # macOS / Linux
+claude mcp add ling-adv -- C:\path\to\repo\.venv\Scripts\ling-adv-mcp.exe  # Windows
+```
+
+**Or Claude Desktop** (`claude_desktop_config.json`):
+
+```json
+{"mcpServers": {"ling-adv": {"command": "/path/to/repo/.venv/bin/ling-adv-mcp"}}}
+```
+
+| Tool | What it does |
+|---|---|
+| `server_info` | Detectors (local, plus approved API targets), TTS engines and voices with their status, attacks, real-speech sets, device, limits |
+| `score_text` / `score_audio` | Synthesize text (or take audio files) and return each detector's P(real) and label. These usually return within a minute |
+| `start_attack` | Background attack job: detector × voices × attacks on dataset or custom transcripts |
+| `start_detector_evaluation` | Clean evaluation on synthetic vs real speech (accuracy, F1, AUC, EER) |
+| `start_analysis` | The paper's Section 6 feature analysis over finished attack jobs |
+| `start_paper_replication` | The paper's open-source grid under the original and fixed pipelines, plus a comparison with the paper's tables |
+| `score_rewrites` | Score your own reworded transcripts: P(real) before/after and whether each flips the detector to "real". The building block of a client-driven attack |
+| `get_attack_progress` | Live state of a running attack: finished cells plus the current cell's running counts |
+| `get_attack_texts` | The reworded transcripts an attack produced, with word-level changes and scores |
+| `get_report` | The full markdown report for a job (comparison, analysis, evaluation or attack summary); can save it to a file |
+| `get_job`, `get_job_results`, `list_jobs`, `cancel_job` | Follow, page through and stop jobs |
+
+Reports and logs are also MCP resources: `jobs://{id}/report` and `jobs://{id}/log`. A connected agent can watch an attack with `get_attack_progress`, pull the reworded sentences with `get_attack_texts`, and run its own attack loop by proposing rewrites to `score_rewrites`.
+
+- **Jobs run in the background:** each one is a detached process with its own folder under `~/.cache/audio_linguistic_adversarial/jobs/`, holding its state, log and results. Jobs keep running if the client disconnects or the server restarts. On macOS the machine is kept awake while a job runs (plugged in).
+- **Model work never runs inside the server process,** so library output can't corrupt the stdio protocol.
+- **Limits are set by the server, not the client.** Defaults: 200 transcripts per job, 500 queries per transcript, one heavy job at a time, and 5,000 worst-case calls per job for API targets. Change them in `~/.cache/audio_linguistic_adversarial/mcp_config.json` or with `LING_ADV_MCP_<SETTING>` environment variables.
+- **API targets** come only from [`configs/targets/`](configs/targets/README.md), and each needs an `authorization` field. Clients can't pass URLs, and attacks on API targets require a query budget.
+- **HTTP:** `ling-adv-mcp --transport streamable-http --port 8765` serves on 127.0.0.1. There's no authentication, so don't expose it on a network.
+
 ### Real-speech evaluation
 
 Calibration only uses synthetic speech, so a detector can end up calling everything fake. To check detectors on human recordings, fetch a real-speech set:

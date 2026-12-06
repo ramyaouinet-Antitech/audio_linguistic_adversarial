@@ -64,8 +64,13 @@ analysis = [
 ]
 # Meta Audiobox Aesthetics (CE / CU / PC / PQ features).
 aesthetics = ["audiobox-aesthetics>=0.0.2"]
+# MCP server (ling-adv-mcp).
+mcp = ["mcp>=2.3,<3"]
 dev = ["pytest>=8"]
-all = ["audio-linguistic-adversarial[attack,kokoro,f5,coqui,use,analysis,aesthetics]"]
+all = ["audio-linguistic-adversarial[attack,kokoro,f5,coqui,use,analysis,aesthetics,mcp]"]
+
+[project.scripts]
+ling-adv-mcp = "ling_adv_mcp.server:main"
 
 [tool.setuptools]
 py-modules = [
@@ -79,7 +84,7 @@ py-modules = [
     "utils",
     "vars",
 ]
-packages = ["asv_models", "analysis"]
+packages = ["asv_models", "analysis", "ling_adv_mcp"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

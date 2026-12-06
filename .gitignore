@@ -35,3 +35,7 @@ fairseq/dist/
 # Local virtual environment / packaging
 .venv/
 *.egg-info/
+
+# Detached grid runner state
+runner.pid
+runner.out

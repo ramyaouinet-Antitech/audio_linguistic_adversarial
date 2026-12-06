@@ -32,7 +32,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 IS_WINDOWS = platform.system() == "Windows"
 SUPPORTED_PYTHONS = ["3.11", "3.12", "3.10"]  # preference order
-ALL_EXTRAS = ["attack", "kokoro", "f5", "coqui", "use", "analysis", "aesthetics", "dev"]
+ALL_EXTRAS = ["attack", "kokoro", "f5", "coqui", "use", "analysis", "aesthetics", "mcp", "dev"]
 DEFAULT_EXTRAS = ["attack", "kokoro"]
 # Extras that need the attack stack (torch etc.) as well.
 NEEDS_ATTACK = {"kokoro", "f5", "coqui", "use", "analysis", "aesthetics"}
@@ -412,6 +412,8 @@ def main():
             checks["analysis"] = "import pandas, statsmodels, sklearn, textstat, analysis.run"
         if "aesthetics" in extras:
             checks["aesthetics"] = "import audiobox_aesthetics"
+        if "mcp" in extras:
+            checks["mcp"] = "import ling_adv_mcp.server"
         if args.with_aasist2:
             checks["aasist2"] = "import fairseq"
         failed = []
