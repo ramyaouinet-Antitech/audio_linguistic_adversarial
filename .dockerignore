@@ -1,0 +1,6 @@
+.venv/
+.uv-bootstrap/
+.git/
+__pycache__/
+*.pyc
+tests/

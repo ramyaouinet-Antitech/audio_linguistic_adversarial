@@ -3,88 +3,54 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "audio-linguistic-adversarial"
-version = "0.2.0"
-description = "Transcript-level adversarial attacks against audio deepfake detectors"
+name = "ling-adv-mcp"
+version = "0.4.0"
+description = "MCP server for testing deepfake speech detectors with transcript-level adversarial attacks"
 readme = "README.md"
 license = { file = "LICENSE" }
-# kokoro / misaki currently support Python < 3.13.
+authors = [{ name = "ling-adv-mcp contributors" }]
+# kokoro / misaki currently support Python 3.10-3.12.
 requires-python = ">=3.10,<3.13"
-# Minimal set: enough for api_detector.py / probe_api.py.
+keywords = ["mcp", "deepfake", "anti-spoofing", "adversarial", "speech", "security", "red-team"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Topic :: Security",
+]
 dependencies = [
+    "mcp>=2.3,<3",
     "numpy>=1.23",
     "requests>=2.31",
-    "python-dotenv>=1.0",
-    "tqdm>=4.65",
-    "pyyaml>=6.0",
     "soundfile>=0.12",
-]
-
-[project.optional-dependencies]
-# Attack pipeline (TextAttack) + local detectors RawNet2 / CLAD.
-# torch is installed from the right index for your platform by install.py.
-attack = [
+    "python-dotenv>=1.0",
+    # Attack stack: TextAttack recipes + a local neural TTS (Kokoro).
     "torch>=2.2",
-    "librosa>=0.10",
-    "scipy>=1.10",
-    # TextAttack depends on flair, and recent flair needs transformers < 5.
-    # Without these bounds the resolver picks sentence-transformers 6 /
-    # transformers 5 and backtracks to flair 0.11 + sentencepiece 0.1.95,
-    # which has no wheels for modern Python and fails to build.
+    # flair (a TextAttack dep) needs transformers < 5; keep them aligned.
     "transformers>=4.57,<5",
     "textattack>=0.3.10",
     "flair>=0.13",
     "sentence-transformers>=5.0,<6",
-    "evaluate>=0.4.5",
-    "jiwer>=3.0",
+    "kokoro>=0.9.4",
     "nltk>=3.8",
 ]
-kokoro = ["kokoro>=0.9.4"]
-f5 = [
-    "f5-tts>=1.1.0",
-    "omegaconf>=2.3",
-    "cached-path>=1.6",
-    "tomli>=2.0; python_version < '3.11'",
-]
-# Maintained fork of Coqui TTS (same `TTS` import name). XTTS v2 weights are
-# under the Coqui Public Model License (non-commercial).
-coqui = ["coqui-tts>=0.24"]
-# Universal Sentence Encoder (TF-Hub) similarity check used in the paper
-# (--similarity use). Optional: the default SBERT check needs no TensorFlow.
-# tensorflow-hub still imports pkg_resources, which setuptools 82 removed.
+
+[project.optional-dependencies]
+# Reproduce the paper's Universal Sentence Encoder similarity check (--similarity use).
 use = ["tensorflow>=2.16", "tensorflow-hub>=0.16", "setuptools<82"]
-# Sec. 6 feature analysis: regression (Table 5) and approximators (Table 7).
-analysis = [
-    "pandas>=2.0",
-    "statsmodels>=0.14",
-    "scikit-learn>=1.3",
-    "xgboost>=2.0",
-    "lightgbm>=4.0",
-    "textstat>=0.7",
-]
-# Meta Audiobox Aesthetics (CE / CU / PC / PQ features).
-aesthetics = ["audiobox-aesthetics>=0.0.2"]
-# MCP server (ling-adv-mcp).
-mcp = ["mcp>=2.3,<3"]
 dev = ["pytest>=8"]
-all = ["audio-linguistic-adversarial[attack,kokoro,f5,coqui,use,analysis,aesthetics,mcp]"]
 
 [project.scripts]
 ling-adv-mcp = "ling_adv_mcp.server:main"
 
+[project.urls]
+Repository = "https://github.com/ramyaouinet-Antitech/audio_linguistic_adversarial"
+
 [tool.setuptools]
-py-modules = [
-    "api_detector",
-    "asv_utils",
-    "attack",
-    "platform_utils",
-    "probe_api",
-    "real_speech",
-    "tts_utils",
-    "utils",
-    "vars",
-]
-packages = ["asv_models", "analysis", "ling_adv_mcp"]
+packages = ["ling_adv_mcp"]
+
+[tool.setuptools.package-data]
+ling_adv_mcp = ["data/*.txt"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

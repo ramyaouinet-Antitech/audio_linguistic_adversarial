@@ -1,35 +1,41 @@
-"""Server configuration: where jobs live, which API targets exist, and the
-limits every request is checked against.
+"""Server configuration: where jobs and detector targets live, and the limits
+every request is checked against.
 
-Settings come from (later wins): defaults below, a JSON file at
+Settings come from (later wins): the defaults below, a JSON file at
 $LING_ADV_MCP_CONFIG (default <cache>/mcp_config.json), then environment
-variables LING_ADV_MCP_<UPPERCASE_KEY>. None of it can be changed by a client.
+variables LING_ADV_MCP_<UPPERCASE_KEY>. A client cannot change any of it.
 """
 import json
 import os
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+
+KOKORO_VOICES = {
+    "af_heart": "American female", "am_adam": "American male",
+    "bf_lily": "British female", "bm_george": "British male",
+}
 
 
-def _cache_dir() -> Path:
-    return Path(os.environ.get("LING_ADV_CACHE_DIR") or (Path.home() / ".cache" / "audio_linguistic_adversarial"))
+def cache_dir() -> Path:
+    d = Path(os.environ.get("LING_ADV_CACHE_DIR") or (Path.home() / ".cache" / "ling-adv-mcp"))
+    d.mkdir(parents=True, exist_ok=True)
+    return d
 
 
 @dataclass
 class ServerConfig:
-    jobs_dir: str = field(default_factory=lambda: str(_cache_dir() / "jobs"))
-    # API detectors the server may call: one api_detector JSON config per file.
-    # Clients refer to them by file name; they can never pass a URL.
-    targets_dir: str = field(default_factory=lambda: str(REPO_ROOT / "configs" / "targets"))
+    jobs_dir: str = field(default_factory=lambda: str(cache_dir() / "jobs"))
+    # Detector targets the server may call: one api_detector JSON config per
+    # file. Clients refer to them by file name and can never pass a URL.
+    targets_dir: str = field(default_factory=lambda: str(cache_dir() / "targets"))
     max_examples: int = 200            # transcripts per attack job
     max_query_budget: int = 500        # detector queries per transcript
-    max_api_calls: int = 5000          # worst-case API calls per job (API targets)
-    max_heavy_jobs: int = 1            # attacks / grids / evaluations at once (one GPU)
-    max_jobs: int = 3                  # all running jobs, incl. quick scoring jobs
+    max_api_calls: int = 5000          # worst-case detector calls per job
+    max_heavy_jobs: int = 1            # attacks at once
+    max_jobs: int = 3                  # all running jobs
     max_texts_per_score: int = 20
-    python: str = field(default_factory=lambda: os.environ.get("LING_ADV_PYTHON") or "")
+    python: str = ""
 
     @property
     def python_exe(self) -> str:
@@ -42,7 +48,7 @@ class ServerConfig:
 
 def load_config() -> ServerConfig:
     cfg = ServerConfig()
-    path = Path(os.environ.get("LING_ADV_MCP_CONFIG") or (_cache_dir() / "mcp_config.json"))
+    path = Path(os.environ.get("LING_ADV_MCP_CONFIG") or (cache_dir() / "mcp_config.json"))
     overrides = {}
     if path.exists():
         overrides.update(json.loads(path.read_text()))
@@ -52,15 +58,17 @@ def load_config() -> ServerConfig:
             overrides[f.name] = env
     for f in fields(ServerConfig):
         if f.name in overrides:
-            value = overrides[f.name]
-            setattr(cfg, f.name, int(value) if f.type in (int, "int") else str(value))
+            v = overrides[f.name]
+            setattr(cfg, f.name, int(v) if f.type in (int, "int") else str(v))
     Path(cfg.jobs_dir).mkdir(parents=True, exist_ok=True)
+    Path(cfg.targets_dir).mkdir(parents=True, exist_ok=True)
     return cfg
 
 
 def api_targets(cfg: ServerConfig) -> dict:
-    """name -> {path, url host, authorization}. Only targets with an
-    `authorization` field (who approved testing it) can be used."""
+    """name -> {path, host, authorization, description}. Only targets with a
+    non-empty `authorization` field (who approved testing them) may be used."""
+    from urllib.parse import urlparse
     out = {}
     d = Path(cfg.targets_dir)
     if not d.is_dir():
@@ -70,7 +78,6 @@ def api_targets(cfg: ServerConfig) -> dict:
             c = json.loads(p.read_text())
         except (OSError, ValueError):
             continue
-        from urllib.parse import urlparse
         out[p.stem] = {
             "path": str(p),
             "host": urlparse(c.get("url") or "").netloc,

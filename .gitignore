@@ -39,3 +39,9 @@ fairseq/dist/
 # Detached grid runner state
 runner.pid
 runner.out
+
+# Build artifacts
+build/
+dist/
+.uv-bootstrap/
+*.egg-info/

@@ -15,7 +15,7 @@ import sys
 import time
 from pathlib import Path
 
-HEAVY_KINDS = {"attack", "grid", "evaluate", "analysis"}
+HEAVY_KINDS = {"attack"}
 TERMINAL = {"finished", "failed", "cancelled"}
 _JOB_ID = re.compile(r"^[A-Za-z0-9_-]{6,64}$")
 

@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from api_detector import APIDetector, APIDetectorError, load_api_config
+from ling_adv_mcp.api_detector import APIDetector, APIDetectorError, load_api_config
 from mock_detector_server import TOKEN, MockDetectorServer, fake_prob_for
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -134,6 +134,5 @@ def test_url_required():
         load_api_config(None, None)
 
 
-@pytest.mark.parametrize("name", ["api_detector.example.json", "hive_ai.example.json"])
-def test_example_configs_load(name):
-    assert load_api_config(str(ROOT / "configs" / name))["url"]
+def test_example_target_config_loads():
+    assert load_api_config(str(ROOT / "configs" / "target.example.json"))["url"]

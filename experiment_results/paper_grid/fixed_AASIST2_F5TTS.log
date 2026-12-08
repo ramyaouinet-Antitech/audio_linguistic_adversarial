@@ -1,349 +1,0 @@
-/Users/ramyaouinet/Documents/GitHub/audio_linguistic_adversarial/.venv/lib/python3.11/site-packages/jieba/_compat.py:18: UserWarning: pkg_resources is deprecated as an API. See https://setuptools.pypa.io/en/latest/pkg_resources.html. The pkg_resources package is slated for removal as early as 2025-11-30. Refrain from using this package or pin to Setuptools<81.
-  import pkg_resources
-/Users/ramyaouinet/Documents/GitHub/audio_linguistic_adversarial/.venv/lib/python3.11/site-packages/pydub/utils.py:170: RuntimeWarning: Couldn't find ffmpeg or avconv - defaulting to ffmpeg, but may not work
-  warn("Couldn't find ffmpeg or avconv - defaulting to ffmpeg, but may not work", RuntimeWarning)
-/Users/ramyaouinet/Documents/GitHub/audio_linguistic_adversarial/tts_utils.py:49: UserWarning: torchaudio.load unavailable (RuntimeError: FFmpeg/torchcodec); using soundfile instead.
-  warnings.warn(f"torchaudio.load unavailable ({type(e).__name__}: FFmpeg/torchcodec); "
-[nltk_data] Downloading package omw-1.4 to
-[nltk_data]     /Users/ramyaouinet/nltk_data...
-[nltk_data]   Package omw-1.4 is already up-to-date!
-textattack: Unknown if model of class <class 'NoneType'> compatible with goal function <class 'textattack.goal_functions.classification.untargeted_classification.UntargetedClassification'>.
-
-vocab :  /Users/ramyaouinet/Documents/GitHub/audio_linguistic_adversarial/.venv/lib/python3.11/site-packages/f5_tts/infer/examples/vocab.txt
-token :  custom
-model :  /Users/ramyaouinet/.cache/audio_linguistic_adversarial/models/models--SWivid--F5-TTS/snapshots/84e5a410d9cead4de2f847e7c9369a6440bdfaca/F5TTS_Base/model_1200000.safetensors 
-
-Download Vocos from huggingface charactr/vocos-mel-24khz
-Using device: mps
-Real-speech check: vctk (200 clips)
-Start Calibrate Batch Norm (target accuracy 90%)
-  calibration: 300 sentences -> held-out detection accuracy 70.0% (mean P(real) 0.307)
-  calibration: 340 sentences -> held-out detection accuracy 64.0% (mean P(real) 0.380)
-  calibration: 380 sentences -> held-out detection accuracy 60.0% (mean P(real) 0.436)
-  calibration: 400 sentences -> held-out detection accuracy 64.0% (mean P(real) 0.356)
-  [warning] calibration stopped (max_sentences) at 400 sentences; best held-out accuracy 70.0% at 300 sentences (< target 90%).
-  bona fide check: {'files': 200, 'accuracy': 0.66, 'mean_p_real': 0.7542}
-Detector audio pipeline: {'detector_sample_rate': 16000, 'window_samples': 64600, 'window_mode': 'full', 'window_agg': 'mean'}
-[pwws] similarity constraint: {'encoder': 'sentence-transformers/all-MiniLM-L6-v2', 'threshold': 0.84, 'metric': 'angular', 'window_size': 15, 'threshold_source': 'added (recipe has none)'}
-Attack(
-  (search_method): GreedyWordSwapWIR(
-    (wir_method):  weighted-saliency
-  )
-  (goal_function):  UntargetedClassification
-  (transformation):  WordSwapWordNet
-  (constraints): 
-    (0): SBERT(
-        (metric):  angular
-        (threshold):  0.84
-        (window_size):  15
-        (skip_text_shorter_than_window):  False
-        (compare_against_original):  True
-      )
-    (1): RepeatModification
-    (2): StopwordModification
-  (is_black_box):  True
-) 
-
-  0%|          | 0/5 [00:00<?, ?it/s] 20%|██        | 1/5 [00:18<01:14, 18.74s/it][Succeeded / Failed / Skipped / Total] 0 / 1 / 0 / 1:  20%|██        | 1/5 [00:18<01:14, 18.74s/it][Succeeded / Failed / Skipped / Total] 0 / 1 / 0 / 1:  40%|████      | 2/5 [00:28<00:42, 14.24s/it][Succeeded / Failed / Skipped / Total] 0 / 2 / 0 / 2:  40%|████      | 2/5 [00:28<00:42, 14.24s/it][Succeeded / Failed / Skipped / Total] 0 / 2 / 0 / 2:  60%|██████    | 3/5 [08:59<05:59, 179.73s/it][Succeeded / Failed / Skipped / Total] 0 / 3 / 0 / 3:  60%|██████    | 3/5 [08:59<05:59, 179.73s/it][Succeeded / Failed / Skipped / Total] 0 / 3 / 0 / 3:  80%|████████  | 4/5 [15:23<03:50, 230.96s/it][Succeeded / Failed / Skipped / Total] 0 / 4 / 0 / 4:  80%|████████  | 4/5 [15:23<03:50, 230.96s/it][Succeeded / Failed / Skipped / Total] 0 / 4 / 0 / 4: 100%|██████████| 5/5 [15:25<00:00, 185.17s/it][Succeeded / Failed / Skipped / Total] 1 / 4 / 0 / 5: 100%|██████████| 5/5 [15:25<00:00, 185.19s/it][Succeeded / Failed / Skipped / Total] 1 / 4 / 0 / 5: 100%|██████████| 5/5 [15:25<00:00, 185.19s/it]
---------------------------------------------- Result 1 ---------------------------------------------
-[[0 (98%)]] --> [[[FAILED]]]
-
-I felt we played some excellent football in the first half.
-
-
---------------------------------------------- Result 2 ---------------------------------------------
-[[0 (100%)]] --> [[[FAILED]]]
-
-It is the only practical access for vehicles and men.
-
-
---------------------------------------------- Result 3 ---------------------------------------------
-[[0 (99%)]] --> [[[FAILED]]]
-
-The Greeks used to imagine that it was a sign from the gods to foretell war or heavy rain.
-
-
---------------------------------------------- Result 4 ---------------------------------------------
-[[0 (96%)]] --> [[[FAILED]]]
-
-These take the shape of a long round arch, and its path high above, and its two ends apparently beyond the horizon.
-
-
---------------------------------------------- Result 5 ---------------------------------------------
-[[0 (74%)]] --> [[1 (65%)]]
-
-It would [[still]] have been a good film, but very different.
-
-It would [[allay]] have been a good film, but very different.
-
-
-
-+-------------------------------+--------+
-| Attack Results                |        |
-+-------------------------------+--------+
-| Number of successful attacks: | 1      |
-| Number of failed attacks:     | 4      |
-| Number of skipped attacks:    | 0      |
-| Original accuracy:            | 100.0% |
-| Accuracy under attack:        | 80.0%  |
-| Attack success rate:          | 20.0%  |
-| Average perturbed word %:     | 9.09%  |
-| Average num. words per input: | 14.6   |
-| Avg num queries:              | 115.4  |
-+-------------------------------+--------+textattack: Unknown if model of class <class 'NoneType'> compatible with goal function <class 'textattack.goal_functions.classification.untargeted_classification.UntargetedClassification'>.
-
-[text_fooler] similarity constraint: {'encoder': 'sentence-transformers/all-MiniLM-L6-v2', 'threshold': 0.84, 'metric': 'angular', 'window_size': 15, 'threshold_source': 'repo default'}
-Attack(
-  (search_method): GreedyWordSwapWIR(
-    (wir_method):  delete
-  )
-  (goal_function):  UntargetedClassification
-  (transformation):  WordSwapEmbedding(
-    (max_candidates):  50
-    (embedding):  WordEmbedding
-  )
-  (constraints): 
-    (0): WordEmbeddingDistance(
-        (embedding):  WordEmbedding
-        (min_cos_sim):  0.5
-        (cased):  False
-        (include_unknown_words):  True
-        (compare_against_original):  True
-      )
-    (1): PartOfSpeech(
-        (tagger_type):  nltk
-        (tagset):  universal
-        (allow_verb_noun_swap):  True
-        (compare_against_original):  True
-      )
-    (2): SBERT(
-        (metric):  angular
-        (threshold):  0.84
-        (window_size):  15
-        (skip_text_shorter_than_window):  False
-        (compare_against_original):  False
-      )
-    (3): RepeatModification
-    (4): StopwordModification
-    (5): InputColumnModification(
-        (matching_column_labels):  ['premise', 'hypothesis']
-        (columns_to_ignore):  {'premise'}
-      )
-  (is_black_box):  True
-) 
-
-  0%|          | 0/5 [00:00<?, ?it/s] 20%|██        | 1/5 [09:22<37:31, 562.90s/it][Succeeded / Failed / Skipped / Total] 0 / 1 / 0 / 1:  20%|██        | 1/5 [09:22<37:31, 562.90s/it][Succeeded / Failed / Skipped / Total] 0 / 1 / 0 / 1:  40%|████      | 2/5 [11:59<17:59, 359.73s/it][Succeeded / Failed / Skipped / Total] 0 / 2 / 0 / 2:  40%|████      | 2/5 [11:59<17:59, 359.73s/it][Succeeded / Failed / Skipped / Total] 0 / 2 / 0 / 2:  60%|██████    | 3/5 [34:40<23:07, 693.60s/it][Succeeded / Failed / Skipped / Total] 0 / 3 / 0 / 3:  60%|██████    | 3/5 [34:40<23:07, 693.60s/it][Succeeded / Failed / Skipped / Total] 0 / 3 / 0 / 3:  80%|████████  | 4/5 [1:02:31<15:37, 937.86s/it][Succeeded / Failed / Skipped / Total] 1 / 3 / 0 / 4:  80%|████████  | 4/5 [1:02:31<15:37, 937.86s/it][Succeeded / Failed / Skipped / Total] 1 / 3 / 0 / 4: 100%|██████████| 5/5 [1:03:36<00:00, 763.25s/it][Succeeded / Failed / Skipped / Total] 2 / 3 / 0 / 5: 100%|██████████| 5/5 [1:03:36<00:00, 763.25s/it][Succeeded / Failed / Skipped / Total] 2 / 3 / 0 / 5: 100%|██████████| 5/5 [1:03:36<00:00, 763.25s/it]
---------------------------------------------- Result 1 ---------------------------------------------
-[[0 (98%)]] --> [[[FAILED]]]
-
-I felt we played some excellent football in the first half.
-
-
---------------------------------------------- Result 2 ---------------------------------------------
-[[0 (100%)]] --> [[[FAILED]]]
-
-It is the only practical access for vehicles and men.
-
-
---------------------------------------------- Result 3 ---------------------------------------------
-[[0 (99%)]] --> [[[FAILED]]]
-
-The Greeks used to imagine that it was a sign from the gods to foretell war or heavy rain.
-
-
---------------------------------------------- Result 4 ---------------------------------------------
-[[0 (96%)]] --> [[1 (55%)]]
-
-These [[take]] the [[shape]] of a [[long]] round arch, and its path [[high]] above, and its two [[ends]] [[apparently]] beyond the [[horizon]].
-
-These [[bears]] the [[way]] of a [[extended]] round arch, and its path [[grand]] above, and its two [[closing]] [[indubitably]] beyond the [[viewpoint]].
-
-
---------------------------------------------- Result 5 ---------------------------------------------
-[[0 (74%)]] --> [[1 (73%)]]
-
-It would still have been a good film, but very [[different]].
-
-It would still have been a good film, but very [[distinct]].
-
-
-
-+-------------------------------+--------+
-| Attack Results                |        |
-+-------------------------------+--------+
-| Number of successful attacks: | 2      |
-| Number of failed attacks:     | 3      |
-| Number of skipped attacks:    | 0      |
-| Original accuracy:            | 100.0% |
-| Accuracy under attack:        | 60.0%  |
-| Attack success rate:          | 40.0%  |
-| Average perturbed word %:     | 20.45% |
-| Average num. words per input: | 14.6   |
-| Avg num queries:              | 139.8  |
-+-------------------------------+--------+Some weights of the model checkpoint at bert-base-uncased were not used when initializing BertForMaskedLM: ['bert.pooler.dense.bias', 'bert.pooler.dense.weight', 'cls.seq_relationship.bias', 'cls.seq_relationship.weight']
-- This IS expected if you are initializing BertForMaskedLM from the checkpoint of a model trained on another task or with another architecture (e.g. initializing a BertForSequenceClassification model from a BertForPreTraining model).
-- This IS NOT expected if you are initializing BertForMaskedLM from the checkpoint of a model that you expect to be exactly identical (initializing a BertForSequenceClassification model from a BertForSequenceClassification model).
-textattack: Unknown if model of class <class 'NoneType'> compatible with goal function <class 'textattack.goal_functions.classification.untargeted_classification.UntargetedClassification'>.
-
-[bae] similarity constraint: {'encoder': 'sentence-transformers/all-MiniLM-L6-v2', 'threshold': 0.84, 'metric': 'angular', 'window_size': 15, 'threshold_source': 'repo default'}
-Attack(
-  (search_method): GreedyWordSwapWIR(
-    (wir_method):  delete
-  )
-  (goal_function):  UntargetedClassification
-  (transformation):  WordSwapMaskedLM(
-    (method):  bae
-    (masked_lm_name):  BertForMaskedLM
-    (max_length):  512
-    (max_candidates):  50
-    (min_confidence):  0.0
-  )
-  (constraints): 
-    (0): PartOfSpeech(
-        (tagger_type):  nltk
-        (tagset):  universal
-        (allow_verb_noun_swap):  True
-        (compare_against_original):  True
-      )
-    (1): SBERT(
-        (metric):  angular
-        (threshold):  0.84
-        (window_size):  15
-        (skip_text_shorter_than_window):  False
-        (compare_against_original):  True
-      )
-    (2): RepeatModification
-    (3): StopwordModification
-  (is_black_box):  True
-) 
-
-  0%|          | 0/5 [00:00<?, ?it/s] 20%|██        | 1/5 [02:00<08:02, 120.58s/it][Succeeded / Failed / Skipped / Total] 0 / 1 / 0 / 1:  20%|██        | 1/5 [02:00<08:02, 120.58s/it][Succeeded / Failed / Skipped / Total] 0 / 1 / 0 / 1:  40%|████      | 2/5 [02:02<03:03, 61.28s/it] [Succeeded / Failed / Skipped / Total] 0 / 2 / 0 / 2:  40%|████      | 2/5 [02:02<03:03, 61.28s/it][Succeeded / Failed / Skipped / Total] 0 / 2 / 0 / 2:  60%|██████    | 3/5 [12:24<08:16, 248.09s/it][Succeeded / Failed / Skipped / Total] 1 / 2 / 0 / 3:  60%|██████    | 3/5 [12:24<08:16, 248.09s/it][Succeeded / Failed / Skipped / Total] 1 / 2 / 0 / 3:  80%|████████  | 4/5 [32:40<08:10, 490.18s/it][Succeeded / Failed / Skipped / Total] 1 / 3 / 0 / 4:  80%|████████  | 4/5 [32:40<08:10, 490.18s/it][Succeeded / Failed / Skipped / Total] 1 / 3 / 0 / 4: 100%|██████████| 5/5 [33:23<00:00, 400.69s/it][Succeeded / Failed / Skipped / Total] 1 / 4 / 0 / 5: 100%|██████████| 5/5 [33:23<00:00, 400.69s/it][Succeeded / Failed / Skipped / Total] 1 / 4 / 0 / 5: 100%|██████████| 5/5 [33:23<00:00, 400.69s/it]
---------------------------------------------- Result 1 ---------------------------------------------
-[[0 (98%)]] --> [[[FAILED]]]
-
-I felt we played some excellent football in the first half.
-
-
---------------------------------------------- Result 2 ---------------------------------------------
-[[0 (100%)]] --> [[[FAILED]]]
-
-It is the only practical access for vehicles and men.
-
-
---------------------------------------------- Result 3 ---------------------------------------------
-[[0 (99%)]] --> [[1 (62%)]]
-
-The Greeks [[used]] to imagine that it was a sign from the gods to [[foretell]] war or heavy rain.
-
-The Greeks [[thought]] to imagine that it was a sign from the gods to [[invite]] war or heavy rain.
-
-
---------------------------------------------- Result 4 ---------------------------------------------
-[[0 (96%)]] --> [[[FAILED]]]
-
-These take the shape of a long round arch, and its path high above, and its two ends apparently beyond the horizon.
-
-
---------------------------------------------- Result 5 ---------------------------------------------
-[[0 (74%)]] --> [[[FAILED]]]
-
-It would still have been a good film, but very different.
-
-
-
-+-------------------------------+--------+
-| Attack Results                |        |
-+-------------------------------+--------+
-| Number of successful attacks: | 1      |
-| Number of failed attacks:     | 4      |
-| Number of skipped attacks:    | 0      |
-| Original accuracy:            | 100.0% |
-| Accuracy under attack:        | 80.0%  |
-| Attack success rate:          | 20.0%  |
-| Average perturbed word %:     | 10.53% |
-| Average num. words per input: | 14.6   |
-| Avg num queries:              | 78.2   |
-+-------------------------------+--------+Some weights of the model checkpoint at bert-base-uncased were not used when initializing BertForMaskedLM: ['bert.pooler.dense.bias', 'bert.pooler.dense.weight', 'cls.seq_relationship.bias', 'cls.seq_relationship.weight']
-- This IS expected if you are initializing BertForMaskedLM from the checkpoint of a model trained on another task or with another architecture (e.g. initializing a BertForSequenceClassification model from a BertForPreTraining model).
-- This IS NOT expected if you are initializing BertForMaskedLM from the checkpoint of a model that you expect to be exactly identical (initializing a BertForSequenceClassification model from a BertForSequenceClassification model).
-textattack: Unknown if model of class <class 'NoneType'> compatible with goal function <class 'textattack.goal_functions.classification.untargeted_classification.UntargetedClassification'>.
-
-[bert_attack] similarity constraint: {'encoder': 'sentence-transformers/all-MiniLM-L6-v2', 'threshold': 0.84, 'metric': 'angular', 'window_size': inf, 'threshold_source': 'repo default'}
-Attack(
-  (search_method): GreedyWordSwapWIR(
-    (wir_method):  unk
-  )
-  (goal_function):  UntargetedClassification
-  (transformation):  WordSwapMaskedLM(
-    (method):  bert-attack
-    (masked_lm_name):  BertForMaskedLM
-    (max_length):  512
-    (max_candidates):  8
-    (min_confidence):  0.0005
-  )
-  (constraints): 
-    (0): MaxWordsPerturbed(
-        (max_percent):  0.4
-        (compare_against_original):  True
-      )
-    (1): SBERT(
-        (metric):  angular
-        (threshold):  0.84
-        (window_size):  inf
-        (skip_text_shorter_than_window):  False
-        (compare_against_original):  True
-      )
-    (2): RepeatModification
-    (3): StopwordModification
-  (is_black_box):  True
-) 
-
-  0%|          | 0/5 [00:00<?, ?it/s] 20%|██        | 1/5 [02:34<10:17, 154.35s/it][Succeeded / Failed / Skipped / Total] 0 / 1 / 0 / 1:  20%|██        | 1/5 [02:34<10:17, 154.35s/it][Succeeded / Failed / Skipped / Total] 0 / 1 / 0 / 1:  40%|████      | 2/5 [02:44<04:06, 82.27s/it] [Succeeded / Failed / Skipped / Total] 0 / 2 / 0 / 2:  40%|████      | 2/5 [02:44<04:06, 82.27s/it][Succeeded / Failed / Skipped / Total] 0 / 2 / 0 / 2:  60%|██████    | 3/5 [07:03<04:42, 141.02s/it][Succeeded / Failed / Skipped / Total] 0 / 3 / 0 / 3:  60%|██████    | 3/5 [07:03<04:42, 141.02s/it][Succeeded / Failed / Skipped / Total] 0 / 3 / 0 / 3:  80%|████████  | 4/5 [09:13<02:18, 138.43s/it][Succeeded / Failed / Skipped / Total] 0 / 4 / 0 / 4:  80%|████████  | 4/5 [09:13<02:18, 138.43s/it][Succeeded / Failed / Skipped / Total] 0 / 4 / 0 / 4: 100%|██████████| 5/5 [09:15<00:00, 111.00s/it][Succeeded / Failed / Skipped / Total] 0 / 5 / 0 / 5: 100%|██████████| 5/5 [09:15<00:00, 111.00s/it][Succeeded / Failed / Skipped / Total] 0 / 5 / 0 / 5: 100%|██████████| 5/5 [09:15<00:00, 111.00s/it]
-/Users/ramyaouinet/Documents/GitHub/audio_linguistic_adversarial/.venv/lib/python3.11/site-packages/textattack/metrics/attack_metrics/words_perturbed.py:83: RuntimeWarning: Mean of empty slice
-  average_perc_words_perturbed = self.perturbed_word_percentages.mean()
-/Users/ramyaouinet/Documents/GitHub/audio_linguistic_adversarial/.venv/lib/python3.11/site-packages/numpy/_core/_methods.py:142: RuntimeWarning: invalid value encountered in scalar divide
-  ret = ret.dtype.type(ret / rcount)
---------------------------------------------- Result 1 ---------------------------------------------
-[[0 (98%)]] --> [[[FAILED]]]
-
-I felt we played some excellent football in the first half.
-
-
---------------------------------------------- Result 2 ---------------------------------------------
-[[0 (100%)]] --> [[[FAILED]]]
-
-It is the only practical access for vehicles and men.
-
-
---------------------------------------------- Result 3 ---------------------------------------------
-[[0 (99%)]] --> [[[FAILED]]]
-
-The Greeks used to imagine that it was a sign from the gods to foretell war or heavy rain.
-
-
---------------------------------------------- Result 4 ---------------------------------------------
-[[0 (96%)]] --> [[[FAILED]]]
-
-These take the shape of a long round arch, and its path high above, and its two ends apparently beyond the horizon.
-
-
---------------------------------------------- Result 5 ---------------------------------------------
-[[0 (74%)]] --> [[[FAILED]]]
-
-It would still have been a good film, but very different.
-
-
-
-+-------------------------------+--------+
-| Attack Results                |        |
-+-------------------------------+--------+
-| Number of successful attacks: | 0      |
-| Number of failed attacks:     | 5      |
-| Number of skipped attacks:    | 0      |
-| Original accuracy:            | 100.0% |
-| Accuracy under attack:        | 100.0% |
-| Attack success rate:          | 0.0%   |
-| Average perturbed word %:     | nan%   |
-| Average num. words per input: | 14.6   |
-| Avg num queries:              | 36.0   |
-+-------------------------------+--------+

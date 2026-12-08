@@ -51,7 +51,7 @@ def test_cancel(jm):
 def test_limits(jm):
     a = jm.create("attack", {}, [[PY, "-c", "import time; time.sleep(30)"]])
     with pytest.raises(JobError, match="heavy job"):
-        jm.create("grid", {}, [[PY, "-c", "pass"]])
+        jm.create("attack", {}, [[PY, "-c", "pass"]])
     b = jm.create("score", {}, [[PY, "-c", "import time; time.sleep(30)"]])
     with pytest.raises(JobError, match="jobs already running"):
         jm.create("score", {}, [[PY, "-c", "pass"]])

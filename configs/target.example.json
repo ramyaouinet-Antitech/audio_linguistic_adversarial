@@ -1,0 +1,14 @@
+{
+  "name": "my_detector",
+  "url": "https://detector.example.com/v1/detect",
+  "authorization": "Who approved testing this detector (contract / ticket / 'internal')",
+  "description": "optional, shown to clients",
+  "headers": {"Authorization": "Bearer ${MY_DETECTOR_API_KEY}"},
+  "request": {"format": "multipart", "file_field": "file"},
+  "response": {"score_path": "result.fake_probability", "score_meaning": "fake", "score_max": 1.0},
+  "threshold": 0.5,
+  "timeout": 60,
+  "max_retries": 3,
+  "concurrency": 1,
+  "cache": true
+}
