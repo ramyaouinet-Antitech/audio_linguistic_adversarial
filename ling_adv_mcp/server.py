@@ -157,8 +157,8 @@ def server_info() -> dict[str, Any]:
     targets = api_targets(cfg)
     return {
         "version": VERSION, "device": _device(),
-        "targets": {n: {"host": t["host"], "authorized": bool(t["authorization"]), "description": t["description"]}
-                    for n, t in targets.items()},
+        "targets": {n: {"type": t["type"], "host": t["host"], "authorized": bool(t["authorization"]),
+                        "description": t["description"]} for n, t in targets.items()},
         "tts": TTS, "attacks": ATTACKS,
         "similarity_checks": ["sbert", "use"],
         "limits": {k: getattr(cfg, k) for k in ("max_examples", "max_query_budget", "max_api_calls",
@@ -388,24 +388,47 @@ def job_report(job_id: str) -> str:
 
 # --------------------------------------------------------------- CLI
 def _add_target(args):
-    from ling_adv_mcp.api_detector import DEFAULT_CONFIG
-    from copy import deepcopy
     if not args.authorization:
         sys.exit("--authorization is required (record who approved testing this detector).")
-    cfg_obj = deepcopy(DEFAULT_CONFIG)
-    cfg_obj.update({"name": args.name, "url": args.url, "authorization": args.authorization})
+    if args.type == "plugin":
+        if not args.module:
+            sys.exit("--module is required for a plugin target (a .py file in the plugins directory).")
+        cfg_obj = {"type": "plugin", "name": args.name, "module": args.module, "class": args.cls,
+                   "authorization": args.authorization, "threshold": args.threshold}
+        if args.option:
+            cfg_obj["options"] = dict(o.split("=", 1) for o in args.option)
+        verify = f"ensure {Path(cfg.plugins_dir) / (args.module + '.py')} exists, then: ling-adv-mcp probe --name {args.name} --text 'hello'"
+    else:
+        if not args.url or not args.score_path:
+            sys.exit("--url and --score-path are required for an HTTP target.")
+        from copy import deepcopy
+        from ling_adv_mcp.api_detector import DEFAULT_CONFIG
+        cfg_obj = deepcopy(DEFAULT_CONFIG)
+        cfg_obj.update({"type": "http", "name": args.name, "url": args.url, "authorization": args.authorization})
+        cfg_obj["request"]["format"] = args.request_format
+        if args.file_field:
+            cfg_obj["request"]["file_field"] = args.file_field
+        cfg_obj["response"]["score_path"] = args.score_path
+        cfg_obj["response"]["score_meaning"] = args.score_meaning
+        if args.header:
+            cfg_obj["headers"] = dict(h.split(":", 1) for h in args.header)
+        verify = f"ling-adv-mcp probe --name {args.name} --text 'hello'"
     if args.description:
         cfg_obj["description"] = args.description
-    cfg_obj["request"]["format"] = args.request_format
-    if args.file_field:
-        cfg_obj["request"]["file_field"] = args.file_field
-    cfg_obj["response"]["score_path"] = args.score_path
-    cfg_obj["response"]["score_meaning"] = args.score_meaning
-    if args.header:
-        cfg_obj["headers"] = dict(h.split(":", 1) for h in args.header)
     dest = Path(cfg.targets_dir) / f"{args.name}.json"
     dest.write_text(json.dumps(cfg_obj, indent=2))
-    print(f"Wrote target '{args.name}' -> {dest}\nVerify it with: ling-adv-mcp probe --name {args.name} --text 'hello'")
+    print(f"Wrote {args.type} target '{args.name}' -> {dest}\nVerify it with: {verify}")
+
+
+def _new_plugin(args):
+    from ling_adv_mcp.detectors import PLUGIN_TEMPLATE
+    dest = Path(cfg.plugins_dir) / f"{args.name}.py"
+    if dest.exists() and not args.force:
+        sys.exit(f"{dest} exists (use --force to overwrite).")
+    dest.write_text(PLUGIN_TEMPLATE.format(name=args.name))
+    print(f"Wrote plugin template -> {dest}\nImplement Detector.score(), then register it:\n"
+          f"    ling-adv-mcp add-target --type plugin --name {args.name} --module {args.name} "
+          f"--authorization 'internal'")
 
 
 def _list_targets(args):
@@ -414,15 +437,15 @@ def _list_targets(args):
         print(f"No targets in {cfg.targets_dir}. Add one with: ling-adv-mcp add-target ...")
         return
     for n, t in targets.items():
-        print(f"{n:20} {t['host']:30} authorized={bool(t['authorization'])}  {t['description']}")
+        print(f"{n:20} {t['type']:7} {t['host']:34} authorized={bool(t['authorization'])}  {t['description']}")
 
 
 def _probe(args):
-    from ling_adv_mcp.api_detector import APIDetector, load_api_config
+    from ling_adv_mcp.detectors import make_detector
     targets = api_targets(cfg)
     if args.name not in targets:
         sys.exit(f"Unknown target {args.name!r}; registered: {sorted(targets)}")
-    det = APIDetector(config=load_api_config(targets[args.name]["path"]))
+    det = make_detector(targets[args.name]["path"], cfg.plugins_dir)
     paths = list(args.audio or [])
     if args.text:
         from ling_adv_mcp.tts import make_tts
@@ -448,17 +471,29 @@ def main():
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8765)
 
-    at = sub.add_parser("add-target", help="register a detector target")
+    at = sub.add_parser("add-target", help="register a detector target (HTTP or Python plugin)")
     at.add_argument("--name", required=True)
-    at.add_argument("--url", required=True)
-    at.add_argument("--score-path", required=True, help="path to the score in the JSON response, e.g. result.fake_probability")
-    at.add_argument("--score-meaning", choices=["fake", "real"], default="fake")
+    at.add_argument("--type", choices=["http", "plugin"], default="http")
     at.add_argument("--authorization", required=True, help="who approved testing this detector")
+    at.add_argument("--description", default="")
+    # HTTP
+    at.add_argument("--url", help="HTTP target: detector endpoint")
+    at.add_argument("--score-path", help="HTTP target: path to the score in the JSON response")
+    at.add_argument("--score-meaning", choices=["fake", "real"], default="fake")
     at.add_argument("--request-format", choices=["multipart", "json_base64", "raw"], default="multipart")
     at.add_argument("--file-field", default=None)
-    at.add_argument("--header", action="append", default=[], help="HTTP header 'Name: value' (repeatable; use ${VAR} for secrets)")
-    at.add_argument("--description", default="")
+    at.add_argument("--header", action="append", default=[], help="HTTP header 'Name: value' (repeatable; ${VAR} for secrets)")
+    # plugin
+    at.add_argument("--module", help="plugin target: <module>.py in the plugins directory")
+    at.add_argument("--class", dest="cls", default="Detector", help="plugin target: class name")
+    at.add_argument("--threshold", type=float, default=0.5, help="plugin target: P(fake) >= threshold => fake")
+    at.add_argument("--option", action="append", default=[], help="plugin target: option key=value passed to the class (repeatable)")
     at.set_defaults(func=_add_target)
+
+    np_ = sub.add_parser("new-plugin", help="scaffold a Python detector plugin in the plugins directory")
+    np_.add_argument("name")
+    np_.add_argument("--force", action="store_true")
+    np_.set_defaults(func=_new_plugin)
 
     lt = sub.add_parser("list-targets", help="list registered targets")
     lt.set_defaults(func=_list_targets)

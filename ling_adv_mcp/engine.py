@@ -18,7 +18,7 @@ from importlib.resources import files
 import numpy as np
 
 from ling_adv_mcp import device as _device  # torch env before textattack  # noqa: F401
-from ling_adv_mcp.api_detector import APIDetector, load_api_config
+from ling_adv_mcp.detectors import make_detector
 from ling_adv_mcp.tts import make_tts
 
 from textattack import Attacker
@@ -144,11 +144,11 @@ def load_transcripts(path=None):
 def run(api_config, attacks, voices, num_examples, output_dir, query_budget=None,
         similarity="sbert", sim_threshold=None, tts_name="KokoroTTS", data_path=None, skip_existing=True):
     import json
+    from ling_adv_mcp.config import load_config
     ensure_nltk()
     os.makedirs(output_dir, exist_ok=True)
-    detector = APIDetector(config=load_api_config(api_config))
     tts = make_tts(tts_name, voices[0] if voices else None)
-    detector.tts = tts
+    detector = make_detector(api_config, load_config().plugins_dir, tts=tts)
     eval_data = load_transcripts(data_path)
     n = min(num_examples, len(eval_data)) if num_examples and num_examples > 0 else -1
     wrapper = DetectorWrapper(detector)

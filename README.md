@@ -40,9 +40,13 @@ python -c "import nltk; [nltk.download(r) for r in ['averaged_perceptron_tagger_
 
 ---
 
-## 1. Put your detector behind HTTP
+## 1. Connect your detector
 
-The server talks to your detector over HTTP. Your endpoint takes an audio file and returns a JSON score. Any language or framework works:
+Two ways. Pick whichever fits your model. Both are registered as **targets**; clients can only name a registered target — never pass a URL or load code.
+
+### Option A — HTTP endpoint (any language)
+
+Your endpoint takes an audio file and returns a JSON score:
 
 ```python
 from fastapi import FastAPI, UploadFile
@@ -54,34 +58,54 @@ async def detect(file: UploadFile):
     return {"fake_probability": float(my_model.predict(audio))}
 ```
 
-The TTS sends 24 kHz WAV; resample inside your endpoint if your model expects a different rate. (If your detector is already a hosted API, skip this step.)
-
-## 2. Register it as a target
-
+Register it:
 ```bash
-ling-adv-mcp add-target \
-    --name mine \
+ling-adv-mcp add-target --name mine \
     --url http://localhost:8000/detect \
-    --score-path result.fake_probability \
-    --score-meaning fake \
+    --score-path result.fake_probability --score-meaning fake \
     --authorization "internal red-team, ticket SEC-123" \
     --header "Authorization: Bearer ${MY_KEY}"
 ```
-
 - `--score-path` locates the score in your JSON response; it supports nesting and list selection, e.g. `status.0.output[class=ai_generated].score`.
-- `--authorization` records who approved the testing; the server refuses targets without it.
-- Secrets go in headers as `${VAR}` and are read from the environment or a `.env` file, never stored in the target config.
+- Secrets go in headers as `${VAR}`, read from the environment or a `.env` file — never stored in the target config.
 
-Targets live in `~/.cache/ling-adv-mcp/targets/`. Clients can only name a registered target — they can never pass a raw URL.
+### Option B — Python plugin (local model, no HTTP server)
 
-## 3. Verify the config
+If your model is a Python object, drop a class into the plugins directory instead of standing up a server. Scaffold one:
+
+```bash
+ling-adv-mcp new-plugin mymodel      # writes ~/.cache/ling-adv-mcp/plugins/mymodel.py
+```
+
+Fill in `score`:
+```python
+class Detector:
+    threshold = 0.5                       # P(fake) >= threshold => fake
+    def __init__(self, **options):        # options come from the target config
+        self.model = load_my_model(options.get("checkpoint"))
+    def score(self, audio_path: str) -> float:
+        return float(self.model.predict(audio_path))   # P(fake) in [0, 1]
+    # optional: def score_batch(self, audio_paths): -> list[float]
+```
+
+Register it:
+```bash
+ling-adv-mcp add-target --type plugin --name mymodel --module mymodel \
+    --authorization "internal" --option checkpoint=/path/to/model.pt
+```
+
+> **Security:** a plugin is arbitrary Python that *you*, the operator, trust. Plugins load only from the plugins directory (never a client-supplied path) and only inside the isolated worker process — never in the MCP server. An MCP client can only name a registered target; it can never add or point at code. Only use plugins you wrote or audited.
+
+The TTS produces 24 kHz mono WAV. For HTTP, resample inside your endpoint; for a plugin, load and resample `audio_path` however your model needs. Targets live in `~/.cache/ling-adv-mcp/targets/`, plugins in `~/.cache/ling-adv-mcp/plugins/`. `--authorization` records who approved the testing; the server refuses targets without it.
+
+## 2. Verify the config
 
 ```bash
 ling-adv-mcp probe --name mine --text "Hello, this is a test."
 ```
 This prints your detector's raw response and the score the server read from it, so you confirm `--score-path` is right before running an attack.
 
-## 4. Connect an MCP client and attack
+## 3. Connect an MCP client and attack
 
 ```bash
 claude mcp add ling-adv -- ling-adv-mcp                     # Claude Code

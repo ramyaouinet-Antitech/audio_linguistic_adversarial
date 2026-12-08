@@ -29,6 +29,8 @@ class ServerConfig:
     # Detector targets the server may call: one api_detector JSON config per
     # file. Clients refer to them by file name and can never pass a URL.
     targets_dir: str = field(default_factory=lambda: str(cache_dir() / "targets"))
+    # Python detector plugins the operator trusts (type:"plugin" targets).
+    plugins_dir: str = field(default_factory=lambda: str(cache_dir() / "plugins"))
     max_examples: int = 200            # transcripts per attack job
     max_query_budget: int = 500        # detector queries per transcript
     max_api_calls: int = 5000          # worst-case detector calls per job
@@ -62,6 +64,7 @@ def load_config() -> ServerConfig:
             setattr(cfg, f.name, int(v) if f.type in (int, "int") else str(v))
     Path(cfg.jobs_dir).mkdir(parents=True, exist_ok=True)
     Path(cfg.targets_dir).mkdir(parents=True, exist_ok=True)
+    Path(cfg.plugins_dir).mkdir(parents=True, exist_ok=True)
     return cfg
 
 
@@ -78,9 +81,13 @@ def api_targets(cfg: ServerConfig) -> dict:
             c = json.loads(p.read_text())
         except (OSError, ValueError):
             continue
+        kind = c.get("type", "http")
+        if kind == "plugin":
+            host = f"plugin:{c.get('module')}.{c.get('class', 'Detector')}"
+        else:
+            host = urlparse(c.get("url") or "").netloc
         out[p.stem] = {
-            "path": str(p),
-            "host": urlparse(c.get("url") or "").netloc,
+            "path": str(p), "type": kind, "host": host,
             "authorization": (c.get("authorization") or "").strip(),
             "description": c.get("description", ""),
         }

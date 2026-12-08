@@ -28,8 +28,10 @@ def server(tmp_path, monkeypatch):
     targets.mkdir()
     (targets / "mock.json").write_text(json.dumps({"url": "https://mock.example/detect", "authorization": "test"}))
     (targets / "noauth.json").write_text(json.dumps({"url": "https://other.example/detect"}))
+    (targets / "plug.json").write_text(json.dumps({"type": "plugin", "module": "m", "authorization": "test"}))
     monkeypatch.setenv("LING_ADV_MCP_JOBS_DIR", str(tmp_path / "jobs"))
     monkeypatch.setenv("LING_ADV_MCP_TARGETS_DIR", str(targets))
+    monkeypatch.setenv("LING_ADV_MCP_PLUGINS_DIR", str(tmp_path / "plugins"))
     monkeypatch.setenv("LING_ADV_MCP_CONFIG", str(tmp_path / "none.json"))
     import ling_adv_mcp.server as s
     s = importlib.reload(s)
@@ -77,8 +79,9 @@ def test_tools_listed(server):
 
 def test_server_info(server):
     info = call(server, "server_info").structured_content
-    assert info["targets"]["mock"]["authorized"] is True
+    assert info["targets"]["mock"] == {"type": "http", "host": "mock.example", "authorized": True, "description": ""}
     assert info["targets"]["noauth"]["authorized"] is False
+    assert info["targets"]["plug"]["type"] == "plugin"
     assert info["tts"]["KokoroTTS"]["voices"][0] == "af_heart"
     assert info["attacks"] == ["pwws", "text_fooler", "bae", "bert_attack"]
     assert info["limits"]["max_examples"] == 200
@@ -143,6 +146,12 @@ def test_attack_lifecycle(server):
     rep = call(server, "get_report", {"job_id": job["id"]}).structured_content
     assert rep["report_kind"] == "attack_summary" and "Attack report" in rep["report_markdown"]
     assert call(server, "cancel_job", {"job_id": job["id"]}).structured_content["status"] == "cancelled"
+
+
+def test_attack_plugin_target(server):
+    r = call(server, "start_attack", {"target": "plug", "query_budget": 20, "num_examples": 2})
+    assert not r.is_error, text(r)
+    assert r.structured_content["spec"]["target"] == "plug"
 
 
 def test_unknown_job(server):

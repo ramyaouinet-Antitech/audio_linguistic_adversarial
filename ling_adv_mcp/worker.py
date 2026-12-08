@@ -18,10 +18,11 @@ def _label(p_real):
 
 
 def _detector_and_tts(spec):
-    from ling_adv_mcp.api_detector import APIDetector, load_api_config
+    from ling_adv_mcp.config import load_config
+    from ling_adv_mcp.detectors import make_detector
     from ling_adv_mcp.tts import make_tts
     tts = make_tts(spec["tts"], spec.get("voice"))
-    det = APIDetector(tts=tts, config=load_api_config(spec["target_config"]))
+    det = make_detector(spec["target_config"], load_config().plugins_dir, tts=tts)
     return det, tts
 
 
@@ -70,10 +71,11 @@ def rewrites(job_dir):
 def probe(job_dir):
     """Send audio to the target once and report the raw response and parsed
     P(fake), so a config can be verified before a full attack."""
-    from ling_adv_mcp.api_detector import APIDetector, load_api_config
+    from ling_adv_mcp.config import load_config
+    from ling_adv_mcp.detectors import make_detector
     from ling_adv_mcp.tts import make_tts
     spec = json.loads((job_dir / "job.json").read_text())["spec"]
-    det = APIDetector(config=load_api_config(spec["target_config"]))
+    det = make_detector(spec["target_config"], load_config().plugins_dir)
     paths = list(spec.get("audio_paths") or [])
     if spec.get("texts"):
         tts = make_tts(spec["tts"], spec.get("voice"))
