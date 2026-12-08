@@ -58,6 +58,59 @@ def load_target_config(path):
     return cfg
 
 
+# Fields an agent may tune to fix how we call/parse a detector. The authorized
+# host, the target type, and any code reference are NOT tunable.
+_HTTP_TUNABLE = {"url", "headers", "query_params", "request", "response", "threshold",
+                 "timeout", "max_retries", "retry_backoff", "min_interval_sec", "concurrency",
+                 "cache", "description"}
+_PLUGIN_TUNABLE = {"threshold", "options", "description"}
+_NEVER = {"name", "type", "authorization", "module", "class"}
+
+
+def _deep_merge(base, over):
+    out = dict(base)
+    for k, v in (over or {}).items():
+        out[k] = _deep_merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+    return out
+
+
+def validate_overrides(base, overrides):
+    """Reject anything that would cross the security boundary: a different host,
+    a different target type, or new code. Returns the validated overrides."""
+    if not isinstance(overrides, dict):
+        raise ValueError("overrides must be an object")
+    bad = _NEVER & set(overrides)
+    if bad:
+        raise ValueError(f"cannot change {sorted(bad)} (host/type/authorization/code are fixed by the operator)")
+    is_plugin = base.get("type", "http") == "plugin"
+    allowed = _PLUGIN_TUNABLE if is_plugin else _HTTP_TUNABLE
+    extra = set(overrides) - allowed
+    if extra:
+        raise ValueError(f"not tunable for a {'plugin' if is_plugin else 'http'} target: {sorted(extra)}; "
+                         f"allowed: {sorted(allowed)}")
+    if "url" in overrides:
+        from urllib.parse import urlparse
+        o, n = urlparse(base.get("url") or ""), urlparse(overrides["url"] or "")
+        if (o.scheme, o.netloc) != (n.scheme, n.netloc):
+            raise ValueError("url change must keep the same scheme and host; only the path/query may be tuned "
+                             f"(authorized host: {o.scheme}://{o.netloc})")
+    return overrides
+
+
+def apply_overrides(base, overrides):
+    return _deep_merge(base, validate_overrides(base, overrides)) if overrides else base
+
+
+def mask_secrets(cfg):
+    """Copy of a config safe to show a client: header values that aren't plain
+    ${VAR} placeholders are masked."""
+    out = json.loads(json.dumps(cfg))
+    for k, v in (out.get("headers") or {}).items():
+        if isinstance(v, str) and "${" not in v:
+            out["headers"][k] = "***"
+    return out
+
+
 def _load_plugin_class(cfg, plugins_dir):
     """Import the plugin's class from a file in plugins_dir. The module name is
     a bare file stem (no path separators), so nothing outside plugins_dir and
@@ -121,10 +174,13 @@ class PluginDetector:
         return {"detector_calls": self._calls, "type": "plugin"}
 
 
-def make_detector(config_path, plugins_dir, tts=None):
-    """Build the right detector for a target config (http or plugin)."""
+def make_detector(config_path, plugins_dir, tts=None, overrides=None):
+    """Build the right detector for a target config (http or plugin). `overrides`
+    tunes the request/response mapping (validated; host/type/code are fixed)."""
     cfg = load_target_config(config_path)
+    if overrides:
+        validate_overrides(cfg, overrides)
     if cfg["type"] == "plugin":
-        return PluginDetector(cfg, plugins_dir, tts=tts)
+        return PluginDetector(apply_overrides(cfg, overrides), plugins_dir, tts=tts)
     from ling_adv_mcp.api_detector import APIDetector, load_api_config
-    return APIDetector(tts=tts, config=load_api_config(config_path))
+    return APIDetector(tts=tts, config=load_api_config(config_path=config_path, overrides=overrides))

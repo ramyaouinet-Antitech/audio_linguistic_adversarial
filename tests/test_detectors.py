@@ -87,3 +87,45 @@ def test_make_detector_dispatches(tmp_path, monkeypatch):
                                 "response": {"score_path": "p"}, "authorization": "t"}))
     from ling_adv_mcp.api_detector import APIDetector
     assert isinstance(make_detector(str(http), str(tmp_path)), APIDetector)
+
+
+# --- config adaptation (overrides) --------------------------------------------
+from ling_adv_mcp.detectors import apply_overrides, mask_secrets, validate_overrides  # noqa: E402
+
+HTTP = {"type": "http", "name": "h", "url": "https://host.example/v1/detect",
+        "response": {"score_path": "a", "score_meaning": "fake"},
+        "headers": {"Authorization": "Bearer ${KEY}", "X-Token": "literalsecret"}}
+
+
+def test_overrides_allow_mapping_and_path():
+    merged = apply_overrides(HTTP, {"response": {"score_path": "result.fake"},
+                                    "url": "https://host.example/v2/detect", "threshold": 0.7})
+    assert merged["response"]["score_path"] == "result.fake"       # deep-merged
+    assert merged["response"]["score_meaning"] == "fake"           # kept
+    assert merged["url"].endswith("/v2/detect") and merged["threshold"] == 0.7
+
+
+@pytest.mark.parametrize("bad,msg", [
+    ({"url": "https://evil.example/x"}, "same scheme and host"),
+    ({"type": "plugin"}, "cannot change"),
+    ({"authorization": "x"}, "cannot change"),
+    ({"module": "m"}, "cannot change"),
+    ({"name": "other"}, "cannot change"),
+    ({"nonsense": 1}, "not tunable"),
+])
+def test_overrides_reject_boundary_crossing(bad, msg):
+    with pytest.raises(ValueError, match=msg):
+        validate_overrides(HTTP, bad)
+
+
+def test_plugin_overrides_limited():
+    plug = {"type": "plugin", "name": "p", "module": "m"}
+    assert apply_overrides(plug, {"threshold": 0.3})["threshold"] == 0.3
+    with pytest.raises(ValueError, match="not tunable"):
+        validate_overrides(plug, {"response": {"score_path": "x"}})
+
+
+def test_mask_secrets():
+    masked = mask_secrets(HTTP)
+    assert masked["headers"]["Authorization"] == "Bearer ${KEY}"   # placeholder shown
+    assert masked["headers"]["X-Token"] == "***"                   # literal masked

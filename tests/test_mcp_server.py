@@ -72,9 +72,9 @@ def test_tools_listed(server):
         async with Client(server.mcp) as c:
             return {t.name for t in (await c.list_tools()).tools}
     names = asyncio.run(go())
-    assert {"server_info", "probe_target", "score_text", "score_audio", "score_rewrites", "start_attack",
-            "get_attack_progress", "get_attack_texts", "get_job", "get_job_results", "get_report",
-            "list_jobs", "cancel_job"} == names
+    assert {"server_info", "probe_target", "get_target_config", "update_target", "score_text", "score_audio",
+            "score_rewrites", "start_attack", "get_attack_progress", "get_attack_texts", "get_job",
+            "get_job_results", "get_report", "list_jobs", "cancel_job"} == names
 
 
 def test_server_info(server):
@@ -157,3 +157,33 @@ def test_attack_plugin_target(server):
 def test_unknown_job(server):
     r = call(server, "get_job", {"job_id": "20990101-000000-abcdef"})
     assert r.is_error and "unknown job" in text(r)
+
+
+def test_get_and_update_target(server):
+    gc = call(server, "get_target_config", {"target": "mock"}).structured_content
+    assert gc["type"] == "http" and "config" in gc
+    # persist a mapping fix (same host) -> succeeds
+    up = call(server, "update_target", {"target": "mock",
+              "changes": {"response": {"score_path": "result.fake", "score_meaning": "fake"}}})
+    assert not up.is_error, text(up)
+    assert up.structured_content["config"]["response"]["score_path"] == "result.fake"
+    # reloads from disk on next call
+    gc2 = call(server, "get_target_config", {"target": "mock"}).structured_content
+    assert gc2["config"]["response"]["score_path"] == "result.fake"
+
+
+@pytest.mark.parametrize("changes,msg", [
+    ({"url": "https://evil.example/x"}, "same scheme and host"),
+    ({"type": "plugin"}, "cannot change"),
+    ({"authorization": "x"}, "cannot change"),
+])
+def test_update_target_rejects_boundary(server, changes, msg):
+    r = call(server, "update_target", {"target": "mock", "changes": changes})
+    assert r.is_error and msg in text(r), text(r)
+
+
+def test_probe_overrides_validated(server):
+    # illegal override rejected before any job starts
+    r = call(server, "probe_target", {"target": "mock", "texts": ["x"],
+                                      "overrides": {"url": "https://evil.example/x"}})
+    assert r.is_error and "same scheme and host" in text(r)

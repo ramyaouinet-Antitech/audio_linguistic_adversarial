@@ -105,6 +105,14 @@ ling-adv-mcp probe --name mine --text "Hello, this is a test."
 ```
 This prints your detector's raw response and the score the server read from it, so you confirm `--score-path` is right before running an attack.
 
+**The agent can fix the config itself.** If a probe or attack isn't parsing your detector's response, a connected assistant can read and repair the calling convention without you editing JSON:
+
+- `get_target_config` — see how the detector is currently called (request format, `score_path`, headers), with secrets masked.
+- `probe_target(overrides=…)` — try a corrected mapping **without saving it** (e.g. a different `score_path`, request format, URL path, or threshold) and see the parsed result. A failed parse still returns the raw response, so the agent can see the real structure and adjust.
+- `update_target` — persist the working fix.
+
+What the agent can tune: the request/response mapping, headers, query params, threshold, and the URL **path**. What it **cannot** change: the host, the target type, or any plugin code — those stay fixed by you. A cross-host URL or a type change is rejected.
+
 ## 3. Connect an MCP client and attack
 
 ```bash
@@ -124,7 +132,8 @@ Then ask the assistant to run an attack, or call the tools directly.
 | Tool | What it does |
 |---|---|
 | `server_info` | Registered targets, TTS voices, attacks, device, limits |
-| `probe_target` | Send one clip and show the raw response + parsed score |
+| `probe_target` | Send one clip and show the raw response + parsed score; `overrides` tests a corrected mapping without saving |
+| `get_target_config` / `update_target` | Read a target's calling convention (secrets masked) and persist a fix — host, type and code stay fixed |
 | `score_text` / `score_audio` | Score text (synthesized) or audio files — returns P(real) and label |
 | `score_rewrites` | Score your own `{original, rewrite}` pairs — P(real) before/after and whether each flips to "real". The building block of a client-driven attack |
 | `start_attack` | Background attack: voices × attacks over transcripts, with a required `query_budget` |

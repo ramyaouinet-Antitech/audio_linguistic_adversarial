@@ -87,6 +87,15 @@ def _target(name):
     return t
 
 
+def _validate_overrides(target, overrides):
+    """Reject overrides that would cross the security boundary (host/type/code)."""
+    from ling_adv_mcp.detectors import load_target_config, validate_overrides
+    try:
+        return validate_overrides(load_target_config(target["path"]), overrides)
+    except ValueError as e:
+        raise ToolError(str(e))
+
+
 def _voices(voices):
     voices = voices or [TTS["KokoroTTS"]["voices"][0]]
     bad = [v for v in voices if v not in KOKORO_VOICES]
@@ -168,21 +177,63 @@ def server_info() -> dict[str, Any]:
     }
 
 
+@mcp.tool(annotations=READ)
+def get_target_config(target: str) -> dict[str, Any]:
+    """The current config for a target, with header secrets masked. Use it to
+    see how the detector is called (request format, score_path, headers) when a
+    probe or attack isn't parsing correctly, then fix it with update_target."""
+    t = _target(target)
+    from ling_adv_mcp.detectors import load_target_config, mask_secrets
+    cfg_obj = mask_secrets(load_target_config(t["path"]))
+    return {"target": target, "type": cfg_obj.get("type", "http"), "config": cfg_obj,
+            "tunable_hint": "adjust request/response/headers/url-path/threshold via update_target or "
+                            "probe_target(overrides=...); host, type and code are fixed by the operator"}
+
+
 @mcp.tool(annotations=START)
 def probe_target(target: str, texts: Optional[list[str]] = None, audio_paths: Optional[list[str]] = None,
-                 voice: Optional[str] = None, tts: str = "KokoroTTS", wait_seconds: float = 90) -> dict[str, Any]:
+                 overrides: Optional[dict[str, Any]] = None, voice: Optional[str] = None,
+                 tts: str = "KokoroTTS", wait_seconds: float = 90) -> dict[str, Any]:
     """Send audio to a target once and show the raw response and the parsed
-    P(fake), to verify the target config (score_path, score_meaning) is right
-    before running an attack. Give texts (synthesized) and/or audio_paths."""
+    P(fake), to verify the target config is right before an attack. Give texts
+    (synthesized) and/or audio_paths. Pass `overrides` to try a different
+    request/response mapping without saving it (e.g. a corrected score_path or
+    request format) — iterate here, then persist the working one with
+    update_target. Overrides can't change the host, type or code."""
     t = _target(target)
+    overrides = _validate_overrides(t, overrides) if overrides else None
     texts = [x.strip() for x in (texts or []) if x and x.strip()]
     files = _audio_files(audio_paths or [])
     if not texts and not files:
         raise ToolError("Give at least one text or audio file to probe with.")
-    spec = {"target_config": t["path"], "texts": texts, "audio_paths": files,
+    spec = {"target_config": t["path"], "overrides": overrides, "texts": texts, "audio_paths": files,
             "tts": tts, "voice": _voices([voice] if voice else None)[0]}
     job = _start("probe", spec, [[cfg.python_exe, "-m", "ling_adv_mcp.worker", "probe", "{job_dir}"]])
     return _wait(job["id"], wait_seconds, "still running: get_job_results with this id")
+
+
+@mcp.tool(annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=True,
+                                      open_world_hint=False))
+def update_target(target: str, changes: dict[str, Any]) -> dict[str, Any]:
+    """Persist a fix to how a detector is called/parsed (e.g. after a probe
+    showed the wrong score_path or request format). `changes` is merged into
+    the target config. You can tune the request/response mapping, headers,
+    query params, threshold, and the URL *path* — but not the host, the target
+    type, or any code reference (the operator fixed those). Verify first with
+    probe_target(overrides=...). Returns the updated config (secrets masked)."""
+    t = _target(target)
+    import json as _json
+    from ling_adv_mcp.detectors import apply_overrides, load_target_config, mask_secrets
+    base = load_target_config(t["path"])
+    merged = apply_overrides(base, _validate_overrides(t, changes))
+    if base.get("type", "http") != "plugin":  # keep it a valid HTTP detector config
+        from ling_adv_mcp.api_detector import load_api_config, APIDetectorError
+        try:
+            load_api_config(overrides=merged)
+        except APIDetectorError as e:
+            raise ToolError(f"resulting config is invalid: {e}")
+    Path(t["path"]).write_text(_json.dumps(merged, indent=2))
+    return {"target": target, "updated": True, "config": mask_secrets(merged)}
 
 
 @mcp.tool(annotations=START)

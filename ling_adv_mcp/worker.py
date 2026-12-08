@@ -75,18 +75,30 @@ def probe(job_dir):
     from ling_adv_mcp.detectors import make_detector
     from ling_adv_mcp.tts import make_tts
     spec = json.loads((job_dir / "job.json").read_text())["spec"]
-    det = make_detector(spec["target_config"], load_config().plugins_dir)
+    det = make_detector(spec["target_config"], load_config().plugins_dir, overrides=spec.get("overrides"))
     paths = list(spec.get("audio_paths") or [])
     if spec.get("texts"):
         tts = make_tts(spec["tts"], spec.get("voice"))
         paths += tts(spec["texts"])
     probes = []
     for p in paths:
-        raw = det.query_raw(p)          # bypasses the cache on purpose
-        fake = det.parse_response(raw)
-        probes.append({"audio_path": p, "p_fake": round(fake, 4), "verdict": "fake" if fake >= det.threshold else "real",
-                       "raw_response": raw})
-    (job_dir / "result.json").write_text(json.dumps({"url": det.config["url"], "probes": probes}, indent=2))
+        entry = {"audio_path": p}
+        try:
+            raw = det.query_raw(p)      # bypasses the cache on purpose
+            entry["raw_response"] = raw
+        except Exception as e:          # the request itself failed
+            entry["error"] = f"request failed: {type(e).__name__}: {e}"
+            probes.append(entry)
+            continue
+        try:                            # parsing may fail if score_path is wrong -> keep the raw response
+            fake = det.parse_response(raw)
+            entry.update(p_fake=round(fake, 4), verdict="fake" if fake >= det.threshold else "real")
+        except Exception as e:
+            entry["parse_error"] = (f"{type(e).__name__}: {e}. Inspect raw_response and fix the mapping "
+                                    "(score_path / score_meaning) with update_target.")
+        probes.append(entry)
+    (job_dir / "result.json").write_text(json.dumps(
+        {"url": det.config["url"], "overrides_applied": spec.get("overrides"), "probes": probes}, indent=2))
     print(f"[worker] probed {len(probes)} clip(s)")
 
 
