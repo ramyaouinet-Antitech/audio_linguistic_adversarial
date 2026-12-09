@@ -31,6 +31,8 @@ class ServerConfig:
     targets_dir: str = field(default_factory=lambda: str(cache_dir() / "targets"))
     # Python detector plugins the operator trusts (type:"plugin" targets).
     plugins_dir: str = field(default_factory=lambda: str(cache_dir() / "plugins"))
+    # Reference clips for voice-cloning TTS (F5 / Coqui): one audio file per voice.
+    voices_dir: str = field(default_factory=lambda: str(cache_dir() / "voices"))
     max_examples: int = 200            # transcripts per attack job
     max_query_budget: int = 500        # detector queries per transcript
     max_api_calls: int = 5000          # worst-case detector calls per job
@@ -65,6 +67,7 @@ def load_config() -> ServerConfig:
     Path(cfg.jobs_dir).mkdir(parents=True, exist_ok=True)
     Path(cfg.targets_dir).mkdir(parents=True, exist_ok=True)
     Path(cfg.plugins_dir).mkdir(parents=True, exist_ok=True)
+    Path(cfg.voices_dir).mkdir(parents=True, exist_ok=True)
     return cfg
 
 

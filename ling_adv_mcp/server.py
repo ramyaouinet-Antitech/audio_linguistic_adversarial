@@ -29,11 +29,11 @@ from mcp.types import ToolAnnotations
 from ling_adv_mcp import progress as progress_mod
 from ling_adv_mcp.config import api_targets, load_config
 from ling_adv_mcp.jobs import JobError, JobManager
-from ling_adv_mcp.config import KOKORO_VOICES
+from ling_adv_mcp import tts_catalog
 
 VERSION = "0.4.0"
 ATTACKS = ["pwws", "text_fooler", "bae", "bert_attack"]
-TTS = {"KokoroTTS": {"voices": list(KOKORO_VOICES), "note": "local neural TTS, CPU-friendly, four preset English voices"}}
+
 INSTRUCTIONS = """\
 Test a deepfake speech detector with transcript-level adversarial attacks.
 The detector must be reachable over HTTP and registered as a target (the
@@ -96,12 +96,20 @@ def _validate_overrides(target, overrides):
         raise ToolError(str(e))
 
 
-def _voices(voices):
-    voices = voices or [TTS["KokoroTTS"]["voices"][0]]
-    bad = [v for v in voices if v not in KOKORO_VOICES]
+def _tts_voices(tts, voices):
+    """Validate the TTS backend is available and the voice(s) exist for it."""
+    ok, reason = tts_catalog.availability(tts)
+    if not ok:
+        raise ToolError(f"TTS {tts!r}: {reason}")
+    available = tts_catalog.voices(tts, cfg.voices_dir)
+    if not available:
+        raise ToolError(f"TTS {tts!r} has no voices available"
+                        + (f"; add reference clips to {cfg.voices_dir}" if tts_catalog.BACKENDS[tts]['cloning'] else ""))
+    chosen = voices or [available[0]]
+    bad = [v for v in chosen if v not in available]
     if bad:
-        raise ToolError(f"Unknown voices {bad}; available: {list(KOKORO_VOICES)}")
-    return voices
+        raise ToolError(f"Unknown {tts} voice(s) {bad}; available: {available}")
+    return chosen
 
 
 def _job_view(job, log_lines=0):
@@ -168,7 +176,10 @@ def server_info() -> dict[str, Any]:
         "version": VERSION, "device": _device(),
         "targets": {n: {"type": t["type"], "host": t["host"], "authorized": bool(t["authorization"]),
                         "description": t["description"]} for n, t in targets.items()},
-        "tts": TTS, "attacks": ATTACKS,
+        "tts": {n: {"available": tts_catalog.availability(n)[0], "status": tts_catalog.availability(n)[1],
+                    "cloning": tts_catalog.BACKENDS[n]["cloning"], "voices": tts_catalog.voices(n, cfg.voices_dir),
+                    "note": tts_catalog.BACKENDS[n]["note"]} for n in tts_catalog.names()},
+        "attacks": ATTACKS,
         "similarity_checks": ["sbert", "use"],
         "limits": {k: getattr(cfg, k) for k in ("max_examples", "max_query_budget", "max_api_calls",
                                                 "max_heavy_jobs", "max_jobs", "max_texts_per_score")},
@@ -207,7 +218,7 @@ def probe_target(target: str, texts: Optional[list[str]] = None, audio_paths: Op
     if not texts and not files:
         raise ToolError("Give at least one text or audio file to probe with.")
     spec = {"target_config": t["path"], "overrides": overrides, "texts": texts, "audio_paths": files,
-            "tts": tts, "voice": _voices([voice] if voice else None)[0]}
+            "tts": tts, "voice": _tts_voices(tts, [voice] if voice else None)[0]}
     job = _start("probe", spec, [[cfg.python_exe, "-m", "ling_adv_mcp.worker", "probe", "{job_dir}"]])
     return _wait(job["id"], wait_seconds, "still running: get_job_results with this id")
 
@@ -245,7 +256,7 @@ def score_text(texts: list[str], target: str, voice: Optional[str] = None, tts: 
     if not texts or len(texts) > cfg.max_texts_per_score or any(len(t) > 500 for t in texts):
         raise ToolError(f"Give 1-{cfg.max_texts_per_score} texts of up to 500 characters.")
     t = _target(target)
-    spec = {"texts": texts, "target_config": t["path"], "tts": tts, "voice": _voices([voice] if voice else None)[0]}
+    spec = {"texts": texts, "target_config": t["path"], "tts": tts, "voice": _tts_voices(tts, [voice] if voice else None)[0]}
     job = _start("score", spec, [[cfg.python_exe, "-m", "ling_adv_mcp.worker", "score", "{job_dir}"]])
     return _wait(job["id"], wait_seconds, "still running: get_job_results with this id")
 
@@ -281,7 +292,7 @@ def score_rewrites(pairs: list[dict[str, str]], target: str, voice: Optional[str
     t = _target(target)
     if 2 * len(clean) > cfg.max_api_calls:
         raise ToolError(f"{2 * len(clean)} detector calls exceeds the server limit of {cfg.max_api_calls}.")
-    spec = {"pairs": clean, "target_config": t["path"], "tts": tts, "voice": _voices([voice] if voice else None)[0]}
+    spec = {"pairs": clean, "target_config": t["path"], "tts": tts, "voice": _tts_voices(tts, [voice] if voice else None)[0]}
     job = _start("score", spec, [[cfg.python_exe, "-m", "ling_adv_mcp.worker", "rewrites", "{job_dir}"]])
     return _wait(job["id"], wait_seconds, "still running: get_job_results with this id")
 
@@ -297,7 +308,7 @@ def start_attack(target: str, query_budget: int, attacks: list[str] = ["text_foo
     detector). attacks: pwws | text_fooler | bae | bert_attack. Poll with
     get_attack_progress, read results with get_attack_texts / get_job_results."""
     t = _target(target)
-    voices = _voices(voices)
+    voices = _tts_voices(tts, voices)
     bad = [a for a in attacks if a not in ATTACKS]
     if not attacks or bad:
         raise ToolError(f"Unknown attacks {bad}; choose from {ATTACKS}")
@@ -534,6 +545,32 @@ def _probe(args):
               f"{'FAKE' if fake >= det.threshold else 'REAL'}")
 
 
+def _list_voices(args):
+    print(f"voices directory: {cfg.voices_dir}\n")
+    for n in tts_catalog.names():
+        ok, reason = tts_catalog.availability(n)
+        vs = tts_catalog.voices(n, cfg.voices_dir)
+        kind = "cloning" if tts_catalog.BACKENDS[n]["cloning"] else "preset"
+        print(f"{n:11} [{kind:7}] {'ready' if ok else reason}")
+        print(f"            voices: {', '.join(vs) if vs else '(none)'}")
+
+
+def _add_voice(args):
+    import shutil
+    src = Path(args.audio).expanduser()
+    if not src.is_file():
+        sys.exit(f"audio file not found: {src}")
+    dst = Path(cfg.voices_dir) / f"{args.name}{src.suffix.lower()}"
+    shutil.copy(src, dst)
+    msg = f"Added reference voice '{args.name}' -> {dst}"
+    if args.transcript:
+        Path(cfg.voices_dir).joinpath(f"{args.name}.txt").write_text(args.transcript.strip() + "\n")
+        msg += " (+ transcript)"
+    else:
+        msg += "\n  F5TTS also needs the spoken words: write them to " + str(Path(cfg.voices_dir) / f"{args.name}.txt")
+    print(msg + f"\n  Use it: start_attack(..., tts='CoquiTTS'|'F5TTS', voices=['{args.name}'])")
+
+
 def main():
     try:
         from dotenv import load_dotenv; load_dotenv()
@@ -572,6 +609,15 @@ def main():
 
     lt = sub.add_parser("list-targets", help="list registered targets")
     lt.set_defaults(func=_list_targets)
+
+    lv = sub.add_parser("list-voices", help="list TTS backends and their voices")
+    lv.set_defaults(func=_list_voices)
+
+    av = sub.add_parser("add-voice", help="add a reference clip for voice-cloning TTS (F5 / Coqui)")
+    av.add_argument("--name", required=True)
+    av.add_argument("--audio", required=True, help="reference WAV/MP3/FLAC of the voice to clone")
+    av.add_argument("--transcript", default=None, help="the words spoken in the clip (required for F5TTS)")
+    av.set_defaults(func=_add_voice)
 
     pr = sub.add_parser("probe", help="send one clip to a target and show the response")
     pr.add_argument("--name", required=True)

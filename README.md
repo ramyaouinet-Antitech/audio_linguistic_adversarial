@@ -62,7 +62,7 @@ cd audio_linguistic_adversarial
 python install.py            # creates .venv, picks the right PyTorch, downloads attack data
 ```
 
-`python install.py --accelerator cuda` installs a CUDA build; `--with-use` adds the optional Universal Sentence Encoder similarity check.
+`python install.py --accelerator cuda` installs a CUDA build. Extra TTS engines: `--with-f5` (F5-TTS cloning), `--with-coqui` (XTTS v2 cloning); `--with-use` adds the Universal Sentence Encoder similarity check.
 
 ---
 
@@ -186,7 +186,27 @@ Then talk to the assistant, or call the tools directly. A typical session:
 5. `get_attack_texts` / `get_job_results` — read the reworded sentences that got through.
 6. `export_attack` — write the report and save the audio.
 
-**Attacks:** `pwws`, `text_fooler`, `bae`, `bert_attack` (TextAttack recipes). **Voices:** `af_heart` (American female), `am_adam` (American male), `bf_lily` (British female), `bm_george` (British male). An attack **succeeds** when a clip your detector flagged as fake (P(real) ≤ 0.5) is classified real (P(real) > 0.5) after re-wording.
+**Attacks:** `pwws`, `text_fooler`, `bae`, `bert_attack` (TextAttack recipes). An attack **succeeds** when a clip your detector flagged as fake (P(real) ≤ 0.5) is classified real (P(real) > 0.5) after re-wording.
+
+### Voices and TTS engines
+
+The `tts` and `voices` arguments on `start_attack` / `score_text` select how the speech is generated. Detectors react differently to different TTS, so testing more than one is useful. `server_info` and `ling-adv-mcp list-voices` show what's available.
+
+| TTS | Voices | Install / requirement |
+|---|---|---|
+| **KokoroTTS** (default) | `af_heart`, `am_adam`, `bf_lily`, `bm_george` (US/UK, F/M) | built in, CPU |
+| **OpenAITTS** | `alloy`, `echo`, `fable`, `onyx`, `nova`, `shimmer`, `coral` | set `OPENAI_KEY` |
+| **F5TTS** | your reference clips (zero-shot cloning) | `--with-f5`; each voice needs a transcript |
+| **CoquiTTS** | your reference clips (XTTS v2 cloning) | `--with-coqui`, `COQUI_TOS_AGREED=1` (non-commercial licence) |
+
+For the **cloning** engines you supply the voices — drop a reference clip into the voices directory:
+
+```bash
+ling-adv-mcp add-voice --name alice --audio /path/to/alice.wav \
+    --transcript "the exact words spoken in the clip"     # transcript required for F5TTS
+```
+
+Then attack with `tts: "F5TTS"` (or `"CoquiTTS"`) and `voices: ["alice"]`. Reference clips live in `~/.cache/ling-adv-mcp/voices/`; `ling-adv-mcp list-voices` lists them.
 
 ---
 

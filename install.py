@@ -80,6 +80,8 @@ def main():
     ap.add_argument("--accelerator", choices=["auto", "cpu", "cuda", "mps"], default="auto")
     ap.add_argument("--venv", default=str(ROOT / ".venv"))
     ap.add_argument("--with-use", action="store_true", help="also install the USE similarity extra")
+    ap.add_argument("--with-f5", action="store_true", help="also install F5-TTS (voice cloning)")
+    ap.add_argument("--with-coqui", action="store_true", help="also install Coqui XTTS v2 (voice cloning, non-commercial)")
     ap.add_argument("--recreate", action="store_true")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
@@ -99,7 +101,8 @@ def main():
     idx = torch_index(accel)
     if idx:
         run(base + ["torch", "--index-url", idx], dry=args.dry_run)
-    run(base + ["-e", str(ROOT) + ("[use]" if args.with_use else "")], dry=args.dry_run)
+    extras = [e for e, on in [("use", args.with_use), ("f5", args.with_f5), ("coqui", args.with_coqui)] if on]
+    run(base + ["-e", str(ROOT) + (f"[{','.join(extras)}]" if extras else "")], dry=args.dry_run)
 
     print("==> downloading NLTK data for the attacks")
     code = "import nltk\n" + "".join(f"nltk.download({r!r}, quiet=True)\n" for r in NLTK) + "print('nltk ok')"

@@ -50,6 +50,8 @@ def server(tmp_path, monkeypatch):
         return original(kind, spec, cmd, expected_outputs=expected_outputs, files=files)
 
     monkeypatch.setattr(s.jobs, "create", fake_create)
+    # the unit CI job installs no TTS; execution is stubbed, so report Kokoro as ready
+    monkeypatch.setattr(s.tts_catalog, "availability", lambda n: (True, "ready"))
     s._device_cache.update({"device": "test"})
     yield s
     for j in s.jobs.running():
@@ -110,7 +112,7 @@ def test_probe_target(server):
     ("score_text", {"texts": ["x"], "target": "missing"}, "Unknown target"),
     ("score_text", {"texts": ["x"], "target": "noauth"}, "authorization"),
     ("start_attack", {"target": "mock", "query_budget": 10, "attacks": ["deepfool"]}, "Unknown attacks"),
-    ("start_attack", {"target": "mock", "query_budget": 10, "voices": ["nobody"]}, "Unknown voices"),
+    ("start_attack", {"target": "mock", "query_budget": 10, "voices": ["nobody"]}, "Unknown KokoroTTS voice"),
     ("start_attack", {"target": "mock", "query_budget": 10, "num_examples": 10000}, "num_examples"),
     ("start_attack", {"target": "mock", "query_budget": 99999}, "query_budget"),
     ("start_attack", {"target": "mock", "query_budget": 500, "num_examples": 200}, "exceeds the server limit"),
