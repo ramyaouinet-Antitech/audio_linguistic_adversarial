@@ -45,3 +45,6 @@ build/
 dist/
 .uv-bootstrap/
 *.egg-info/
+
+# Local model-experiment results (not for the repo)
+realtest_results/
