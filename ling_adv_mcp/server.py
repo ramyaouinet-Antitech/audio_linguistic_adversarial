@@ -392,6 +392,30 @@ def get_report(job_id: str, save_path: Optional[str] = None) -> dict[str, Any]:
     return out
 
 
+@mcp.tool(annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=True,
+                                      open_world_hint=False))
+def export_attack(job_id: str, out_dir: Optional[str] = None, only_successful: bool = False) -> dict[str, Any]:
+    """Produce a report and save the attack's audio. Collects, from a finished
+    attack, the original clip and the reworded (adversarial) clip for every
+    attacked transcript, plus a separate folder of the successful ones — the
+    clips that made the detector classify synthetic speech as real. Writes
+    audio/ (originals, adversarial, successful), manifest.csv and report.md.
+    out_dir defaults to the job's export/ folder; pass an absolute path to put
+    it somewhere you can browse. Returns the locations and counts."""
+    job = _load(job_id, "attack")
+    if out_dir:
+        d = Path(out_dir).expanduser()
+        if not d.is_absolute():
+            raise ToolError("out_dir must be absolute.")
+    else:
+        d = Path(job["dir"]) / "export"
+    from ling_adv_mcp import export as export_mod
+    summary = export_mod.collect(Path(job["dir"]), d, only_successful=only_successful)
+    summary["job"] = _job_view(job)
+    summary["report_markdown"] = (d / "report.md").read_text()[:6000]
+    return summary
+
+
 @mcp.tool(annotations=READ)
 def list_jobs(limit: int = 20) -> list[dict[str, Any]]:
     """Most recent jobs first."""

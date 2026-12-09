@@ -74,7 +74,7 @@ def test_tools_listed(server):
     names = asyncio.run(go())
     assert {"server_info", "probe_target", "get_target_config", "update_target", "score_text", "score_audio",
             "score_rewrites", "start_attack", "get_attack_progress", "get_attack_texts", "get_job",
-            "get_job_results", "get_report", "list_jobs", "cancel_job"} == names
+            "get_job_results", "get_report", "export_attack", "list_jobs", "cancel_job"} == names
 
 
 def test_server_info(server):
