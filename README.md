@@ -313,4 +313,6 @@ ling-adv-mcp probe --name N --text "..."   # or --audio file.wav
 
 ## License
 
-MIT (code). The attacks use the Kokoro TTS model (Apache-2.0) and TextAttack (MIT).
+MIT (code) — © 2026 Ramy Aouinet, Antitech Inc.; derived from the MIT-licensed research code of Nguyen et al. The default attack stack uses the Kokoro TTS model (Apache-2.0) and TextAttack (MIT).
+
+The optional TTS backends carry their own terms: **CoquiTTS** uses the XTTS v2 model under the [Coqui Public Model License](https://coqui.ai/cpml) (**non-commercial** — gated behind `COQUI_TOS_AGREED=1`), and **OpenAITTS** calls OpenAI's **paid** API under OpenAI's terms. Neither is installed by default.
