@@ -92,12 +92,27 @@ def collect(job_dir, out_dir, only_successful=False):
         for r in rows:
             w.writerow({c: r.get(c, "") for c in cols})
 
+    summary = {"export_dir": str(out_dir), "attacked_clips": n_total, "successful_clips": n_success,
+               "audio_missing_from_cache": missing,
+               "folders": {"originals": "audio/originals", "adversarial": "audio/adversarial",
+                           "successful": "audio/successful"},
+               "manifest": str(out_dir / "manifest.csv"), "report": str(out_dir / "report.md")}
     _write_report(out_dir, job_dir, rows, n_total, n_success, missing)
-    return {"export_dir": str(out_dir), "attacked_clips": n_total, "successful_clips": n_success,
-            "audio_missing_from_cache": missing,
-            "folders": {"originals": "audio/originals", "adversarial": "audio/adversarial",
-                        "successful": "audio/successful"},
-            "manifest": str(out_dir / "manifest.csv"), "report": str(out_dir / "report.md")}
+    _write_html(out_dir, job_dir, summary, rows)
+    summary["html_report"] = str(out_dir / "report.html")
+    return summary
+
+
+def _write_html(out_dir, job_dir, summary, rows):
+    import time
+    from ling_adv_mcp import report_html
+    try:
+        spec = json.loads((job_dir / "job.json").read_text()).get("spec", {})
+    except (OSError, ValueError):
+        spec = {}
+    meta = {"target": spec.get("target"), "attacks": spec.get("attacks"), "voices": spec.get("voices"),
+            "generated": time.strftime("%Y-%m-%d %H:%M")}
+    report_html.write(out_dir, summary, rows, meta)
 
 
 def _write_report(out_dir, job_dir, rows, n_total, n_success, missing):

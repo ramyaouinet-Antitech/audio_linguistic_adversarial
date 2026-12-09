@@ -60,3 +60,17 @@ def test_missing_audio_counted(tmp_path):
         w.unlink()
     s = collect(job, tmp_path / "e3")
     assert s["audio_missing_from_cache"] >= 2 and s["attacked_clips"] == 2
+
+
+def test_html_report_written(tmp_path):
+    out = tmp_path / "exp_html"
+    collect(_make_job(tmp_path), out)
+    assert (out / "report.html").exists() and (out / "report.css").exists() and (out / "report.js").exists()
+    htmltext = (out / "report.html").read_text()
+    assert 'id="data"' in htmltext and '<link rel="stylesheet" href="report.css">' in htmltext
+    import json as _json, re
+    data = _json.loads(re.search(r'id="data"[^>]*>(.*?)</script>', htmltext, re.S).group(1))
+    assert data["summary"]["attacked"] == 2 and data["summary"]["conclusive"] == 1
+    assert data["by_voice"][0]["name"] == "af_heart" and len(data["clips"]) == 2
+    assert any(c["success"] for c in data["clips"])
+    assert "--critical" in (out / "report.css").read_text()  # status color present

@@ -139,7 +139,7 @@ Then ask the assistant to run an attack, or call the tools directly.
 | `start_attack` | Background attack: voices × attacks over transcripts, with a required `query_budget` |
 | `get_attack_progress` | Live counts of a running attack; finished cells |
 | `get_attack_texts` | The reworded transcripts, with word-level changes and scores |
-| `export_attack` | Produce a report **and save the audio**: the original clips, the reworded (adversarial) clips, and a separate folder of the successful ones (the clips classified real). Writes `audio/`, `manifest.csv`, `report.md` |
+| `export_attack` | Produce a report **and save the audio**: the original clips, the reworded (adversarial) clips, and a folder of the successful (detector-fooling) ones. Writes `audio/`, `manifest.csv`, `report.md`, and an interactive **`report.html`** (+ `report.css`/`report.js`) with the numbers, audio players per voice, and a conclusive/held badge per clip |
 | `get_job_results`, `get_report`, `get_job`, `list_jobs`, `cancel_job` | Read, summarize, follow and stop jobs |
 
 Reports and logs are also resources: `jobs://{id}/report`, `jobs://{id}/log`.
